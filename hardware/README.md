@@ -7,7 +7,7 @@ A housing that sits under a Logitech MX Keys S and holds the fingerprint sensor 
 | File | Part | Size (mm) |
 |---|---|---|
 | [`print/main_housing.3mf`](print/main_housing.3mf) / [`.stl`](print/main_housing.stl) | Main housing: 25 mm sensor hole and a built-in cradle for the ESP32 board | 248.9 × 57.7 × 17.9 |
-| [`print/housing_cover.3mf`](print/housing_cover.3mf) / [`.stl`](print/housing_cover.stl) | Bottom cover, shortened to match | 248.9 × 57.8 × 7.1 |
+| [`print/housing_cover.3mf`](print/housing_cover.3mf) / [`.stl`](print/housing_cover.stl) | Bottom cover, shortened to match, with pads that clamp the ESP32 board | 248.9 × 57.8 × 9.8 |
 | [`source/touch-id-housing.blend`](source/touch-id-housing.blend) | Blender file with the two parts above, assembled in place | |
 
 All files are in millimetres and open in PrusaSlicer, Bambu Studio and similar slicers. The 3MF and STL versions of each part are the same shape.
@@ -34,7 +34,21 @@ Two parts from the original design aren't needed:
 - **Back stop** behind the board, so pushing a cable in doesn't shove the board backwards.
 - **Solder relief:** two 0.6 mm deep channels under the board's pin rows, so the solder joints on the back don't lift the board.
 
-Checked in Blender against a model of the board: no collisions with the housing or the cover. The cover clears the top of the USB-C port by about 0.35 mm.
+**Clamp pads on the cover.** Closing the cover holds the board down:
+- **One pad (6 × 3.9 mm) on the USB-C port's metal shell.** That's the board's strongest point, and it's where cable forces arrive.
+- **Two pads (2.2 × 2.1 mm) on the far corners,** over the unused pins 7 and 8, away from the wires, the chip and the antenna.
+- Each pad presses **0.1 mm** into what it holds, so the cover screws clamp the board without straining it.
+
+**How the board is held:**
+
+| Direction | What stops it |
+|---|---|
+| Pulling the cable out | The front wall, which the board's edge rests against |
+| Pushing a cable in | The back stop |
+| Sideways | The guide rails, plus the opening that surrounds the port |
+| Up | The three cover pads, plus the opening around the port |
+
+Checked in Blender against a model of the board: nothing collides with the housing, and the only contact with the cover is the intended 0.1 mm at the three clamp pads.
 
 ## Printing
 
@@ -45,7 +59,7 @@ Settings from the original design, which work for these parts too:
 - **Layer height:** 0.2 mm
 - **Walls:** 3 perimeters
 - **Infill:** 15–20 %
-- **Supports:** needed for the main housing only
+- **Supports:** needed for the main housing only. Print the cover with its inside face (the side with the clamp pads) facing up, so the pads build straight up without supports.
 - **Brim:** not needed under normal conditions
 
 The main housing is 248.9 mm long, so it only just fits flat on a 250 × 210 mm bed. On a smaller bed, rotate it diagonally.
@@ -53,9 +67,9 @@ The main housing is 248.9 mm long, so it only just fits flat on a 250 × 210 mm 
 ## Assembly
 
 1. **Sensor:** push the fingerprint sensor into the 25 mm hole from the outside and route its wires along the inside of the housing towards the board.
-2. **Board:** lay the ESP32 board flat in the cradle, components up, with its USB-C port pushed into the opening until it's flush with the outside of the wall. A small piece of double-sided tape underneath keeps it from lifting when you unplug the cable.
+2. **Board:** lay the ESP32 board flat in the cradle, components up, with its USB-C port pushed into the opening until it's flush with the outside of the wall. A small piece of double-sided tape underneath holds it while you close the cover. The cover's pads do the real clamping.
 3. **Wires:** run the sensor wires over the guide rails, not under the board.
-4. **Cover:** close it with 4 × M2 × 4 screws in 4 × short M2 heat-set inserts.
+4. **Cover:** close it with 4 × M2 × 4 screws in 4 × short M2 heat-set inserts. Tighten them evenly; you should feel the pads meet the board just before the cover seats. If the cover won't close flat, sand the pads down a little.
 5. **Mount:** attach the housing under the MX Keys with double-sided tape.
 
 ## Known limitations
