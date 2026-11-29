@@ -8,7 +8,7 @@ A housing that sits under a Logitech MX Keys S and holds the fingerprint sensor 
 |---|---|---|
 | [`print/main_housing.3mf`](print/main_housing.3mf) / [`.stl`](print/main_housing.stl) | Main housing: 25 mm sensor hole and a built-in cradle for the ESP32 board | 248.9 × 57.7 × 17.9 |
 | [`print/housing_cover.3mf`](print/housing_cover.3mf) / [`.stl`](print/housing_cover.stl) | Bottom cover, shortened to match | 248.9 × 57.8 × 7.1 |
-| [`source/touch-id-housing.blend`](source/touch-id-housing.blend) | Blender file with the original and modified parts (`main_housing_v3` is the current housing) | |
+| [`source/touch-id-housing.blend`](source/touch-id-housing.blend) | Blender file with the two parts above, assembled in place | |
 
 All files are in millimetres and open in PrusaSlicer, Bambu Studio and similar slicers. The 3MF and STL versions of each part are the same shape.
 
