@@ -31,8 +31,8 @@
 
 // ===== Wiring (matches docs/wiring.svg) =====
 constexpr int PIN_FP_RX   = 1;  // ESP32 receives  <- sensor pin 3 TXD (yellow)
-constexpr int PIN_FP_TX   = 2;  // ESP32 transmits -> sensor pin 4 RXD (green)
-constexpr int PIN_FP_WAKE = 4;  // sensor pin 5 WAKEUP (blue/grey)
+constexpr int PIN_FP_TX   = 2;  // ESP32 transmits -> sensor pin 4 RXD (brown)
+constexpr int PIN_FP_WAKE = 4;  // sensor pin 5 WAKEUP (blue)
 
 // ===== Settings =====
 constexpr bool     USE_WAKE_PIN     = true;   // false = poll the sensor instead
@@ -662,7 +662,7 @@ void loop() {
       sensorOk = connectSensor();
       emit(sensorOk ? "sensor_ok" : "sensor_missing", "",
            sensorOk ? "Fingerprint sensor connected."
-                    : "Fingerprint sensor not found: check yellow->GPIO1, green->GPIO2, power.");
+                    : "Fingerprint sensor not found: check yellow->GPIO1, brown->GPIO2, power.");
     }
     return;
   }

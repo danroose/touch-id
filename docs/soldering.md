@@ -11,11 +11,13 @@ How to connect the R503-style fingerprint sensor to the ESP32-S3 Super Mini.
 | 1 | Red | 3.3 V power for the main module | 3V3 (joined with white) |
 | 2 | Black | Ground | GND |
 | 3 | Yellow | TXD (sensor sends) | GPIO 1 |
-| 4 | Green | RXD (sensor receives) | GPIO 2 |
-| 5 | Blue/grey | WAKEUP (finger detected) | GPIO 4 |
+| 4 | Brown | RXD (sensor receives) | GPIO 2 |
+| 5 | Blue | WAKEUP (finger detected) | GPIO 4 |
 | 6 | White | 3.3VT, power for the touch detector | 3V3 (joined with red) |
 
 Leave **5V**, **TX**, **RX** and the **B+ / B−** battery pads on the back unconnected.
+
+> **Wire colours vary between sensor batches.** These are the colours on this project's sensor. The datasheet shows green for pin 4, and some cables use grey for pin 5. Always go by **position in the plug**: pin 1 is the red wire at one end, pin 6 is the white wire at the other, and the order between them is pin 2, 3, 4, 5. If your cable's order isn't red, black, yellow, brown, blue, white, follow the pin numbers rather than the colours.
 
 ## Why red and white share the 3V3 hole
 
@@ -35,7 +37,7 @@ Don't leave white disconnected. Without it the touch detector has no power, WAKE
 ### 1. Prepare the wires
 
 1. Cut off the small white plug, leaving as much wire as you can.
-2. Strip about **2 mm** from the black, yellow, green and blue/grey wires, and about **8 mm** from red and white.
+2. Strip about **2 mm** from the black, yellow, brown and blue wires, and about **8 mm** from red and white.
 3. Tin each stripped end.
 
 ### 2. Join red and white
@@ -56,8 +58,8 @@ Hold the board with the **component side up and the USB-C port at the top**, as 
 | Wire | Hole |
 |---|---|
 | Yellow | Left edge, **1** (third hole down) |
-| Green | Left edge, **2** (fourth hole down) |
-| Blue/grey | Left edge, **4** (sixth hole down) |
+| Brown | Left edge, **2** (fourth hole down) |
+| Blue | Left edge, **4** (sixth hole down) |
 | Black | Right edge, **GND** (second hole down) |
 | Red + white | Right edge, **3V3** (third hole down) |
 
@@ -79,6 +81,6 @@ Then plug the board into USB. If the sensor is wired correctly, its ring blinks 
 
 | Symptom | Likely cause |
 |---|---|
-| "Fingerprint sensor not found" in the console or app | Yellow and green are swapped, or red/black isn't connected |
+| "Fingerprint sensor not found" in the console or app | Yellow and brown are swapped, or red/black isn't connected |
 | The app connects, but touching the sensor does nothing | White isn't connected, or the WAKEUP polarity is reversed: run `wake` in the console and set `WAKE_ACTIVE_HIGH` to match |
 | The board doesn't show up on USB | The USB-C cable is charge-only, or a pin is shorted to GND |

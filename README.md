@@ -37,8 +37,8 @@ Step-by-step instructions, including why two wires share the 3V3 hole, are in th
 | 1 | Red | 3.3 V power | 3V3 |
 | 2 | Black | Ground | GND |
 | 3 | Yellow | TXD (sensor sends) | GPIO 1 |
-| 4 | Green | RXD (sensor receives) | GPIO 2 |
-| 5 | Blue/grey | WAKEUP (finger detected) | GPIO 4 |
+| 4 | Brown | RXD (sensor receives) | GPIO 2 |
+| 5 | Blue | WAKEUP (finger detected) | GPIO 4 |
 | 6 | White | 3.3VT (touch-detect power) | 3V3 |
 
 - TX and RX cross over: the sensor's TXD goes to the pin the ESP32 receives on.
