@@ -10,9 +10,11 @@ They are adapted from:
   https://www.printables.com/model/1853263-logitech-mx-keys-with-apple-touch-id
   Licensed under CC BY-NC-SA 4.0
 
-Changes: sensor hole widened to 25 mm, sensor end of the housing enlarged,
-long section shortened, cover adjusted to match, and a new sensor holder
-for a 23.8 mm round R503-style fingerprint sensor. See hardware/README.md.
+Changes: sensor hole widened to 25 mm for a 23.8 mm round R503-style
+fingerprint sensor, sensor end of the housing enlarged, long section
+shortened, cover adjusted to match, and the Lightning connector holder
+replaced by a built-in cradle for an ESP32-S3 Super Mini with a wider USB-C
+opening. See hardware/README.md.
 
 You may share and adapt these files for non-commercial purposes, as long as
 you give appropriate credit (to MakePro and to this project), indicate what

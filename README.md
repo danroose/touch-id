@@ -18,7 +18,7 @@ Because it's a USB device, the KVM switch moves it to whichever computer is sele
 |---|---|
 | Microcontroller | **ESP32-S3 Super Mini** (board marked HW-747 V0.0.2): ESP32-S3FH4R2, 4 MB flash, 2 MB PSRAM, native USB-C |
 | Fingerprint sensor | **R503-style round capacitive sensor** with an RGB LED ring: 3.3 V, UART at 57600 baud, MX1.0 6-pin connector |
-| Housing | 3D-printed, in [`hardware/`](hardware): a remix of MakePro's MX Keys Touch ID housing with a 25 mm sensor hole, shortened to print flat on a 250 × 210 mm bed (CC BY-NC-SA 4.0) |
+| Housing | 3D-printed, in [`hardware/`](hardware): a remix of MakePro's MX Keys Touch ID housing with a 25 mm sensor hole and a built-in cradle for the ESP32 board, shortened to print flat on a 250 × 210 mm bed (CC BY-NC-SA 4.0) |
 | Cable | USB-C to USB-A or USB-C data cable, plugged into a normal USB port on the KVM switch |
 
 My desk: Kensington dock (monitors) → Cable Matters KVM switch → two MacBooks. The fingerprint board plugs into the KVM switch.
@@ -178,7 +178,6 @@ You can also do the setup from a terminal instead of the app.
 
 - Install and update the firmware from the manager app (Espressif's `esptool-js` over Web Serial), with a readiness check and guided troubleshooting.
 - Turn on ESP32 flash encryption to protect the stored passwords.
-- Resize the housing's USB-C slot (currently 9.0 × 2.5 mm) to fit the cable's plug, and move the sensor holder's screw holes away from the thin wall (see [`hardware/README.md`](hardware/README.md)).
 
 ## Licences
 
