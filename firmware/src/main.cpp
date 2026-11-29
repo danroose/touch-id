@@ -36,7 +36,7 @@ constexpr int PIN_FP_WAKE = 4;  // sensor pin 5 WAKEUP (blue)
 
 // ===== Settings =====
 constexpr bool     USE_WAKE_PIN     = true;   // false = poll the sensor instead
-constexpr bool     WAKE_ACTIVE_HIGH = true;   // flip if `wake` shows the opposite
+constexpr bool     WAKE_ACTIVE_HIGH = false;  // this project's R503 pulls WAKEUP low on touch; flip if `wake` shows the opposite
 constexpr uint32_t FP_BAUD          = 57600;
 constexpr uint32_t WAKE_DELAY_MS    = 1200;   // time for the lock screen to appear
 constexpr uint32_t KEY_DELAY_MS     = 12;     // pause between typed characters
@@ -587,6 +587,10 @@ void handleSerial() {
 void handleTouch() {
   if (!fingerOn()) return;
 
+  // Confirm with the sensor itself, so a noisy or wrongly set WAKEUP line
+  // never counts as a failed scan.
+  if (!capture(1, 1500)) return;
+
   if (lockedOut()) {
     led(LED_FLASH, C_RED, 2);
     emit("lockout", "", "");
@@ -595,7 +599,7 @@ void handleTouch() {
   }
 
   led(LED_ON, C_PURPLE);
-  int id = identify(1500);
+  int id = finger.fingerSearch(1) == FINGERPRINT_OK ? finger.fingerID : -1;
   if (id < 0) {
     bool nowLocked = false;
     if (++failCount >= MAX_FAILS) {
