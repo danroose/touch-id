@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'">
+  <title>Touch ID manager</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <span class="brand-icon" data-icon="fingerprint"></span>
+      <div>
+        <h1>Touch ID manager</h1>
+        <p class="sub">Fingerprints and passwords for your fingerprint unlock board</p>
+      </div>
+    </div>
+    <div class="conn">
+      <span id="connState" class="pill off"><span class="dot"></span><span class="label">Not connected</span></span>
+      <button id="connectBtn" class="primary">Connect</button>
+    </div>
+  </header>
+
+  <main>
+    <div id="unsupported" class="notice warn" hidden>
+      This browser can't talk to USB serial devices. Open this page in <strong>Google Chrome</strong> or <strong>Microsoft Edge</strong> on your Mac.
+    </div>
+    <div id="demoBanner" class="notice" hidden>
+      Demo mode: a pretend board, so you can try the app without hardware. Nothing is sent anywhere.
+    </div>
+
+    <section id="welcome" class="welcome">
+      <div class="sensor big" data-state="idle"><span data-icon="fingerprint"></span></div>
+      <h2>Connect your fingerprint board</h2>
+      <ol class="steps">
+        <li>Make sure the board is plugged in to this Mac, through the KVM switch or directly.</li>
+        <li>Click <strong>Connect</strong> and choose <em>Fingerprint Unlock</em> in the list Chrome shows.</li>
+        <li>Add a finger and a password for each Mac.</li>
+      </ol>
+      <p class="muted small">Want to look around first? <a href="?demo">Open the demo</a>.</p>
+    </section>
+
+    <section id="dash" hidden>
+      <div class="toolbar">
+        <div id="summary" class="summary"></div>
+        <div class="toolbar-actions">
+          <button id="testBtn">Test a finger</button>
+          <button id="refreshBtn" class="ghost" aria-label="Refresh">Refresh</button>
+        </div>
+      </div>
+
+      <div id="macs" class="macs"></div>
+
+      <div class="lower">
+        <section class="card">
+          <h2>Activity</h2>
+          <p class="muted small">Touches on the sensor while this page is open.</p>
+          <ul id="log" class="log"><li class="empty-row">Nothing yet.</li></ul>
+        </section>
+        <section class="card danger-card">
+          <h2>Erase everything</h2>
+          <p class="muted small">Removes every finger, name and both passwords from the board. You'll need an enrolled finger to confirm.</p>
+          <button id="wipeBtn" class="danger">Erase board…</button>
+        </section>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot muted small">
+    Passwords go straight to the board over USB. This page never stores them.
+  </footer>
+
+  <dialog id="dlg"></dialog>
+  <div id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

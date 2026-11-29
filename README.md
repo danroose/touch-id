@@ -54,7 +54,32 @@ uvx platformio run -d firmware -t upload
 
 If the upload can't find the board, hold **BOOT**, tap **RST**, release **BOOT**, then run the command again.
 
-## First-time setup
+## Manager app
+
+[`app/`](app) is a small web page for managing fingers and passwords. It talks to the board over USB using Chrome's Web Serial, so there's nothing to install. It lets you:
+
+- name each Mac and each finger
+- add and remove fingers, with step-by-step prompts that match the sensor's LED ring
+- set or change each Mac's password (typed twice, sent straight to the board, never stored in the page)
+- test which Mac a finger unlocks
+- watch unlock attempts while the page is open
+- erase the board
+
+Run it locally and open it in **Chrome or Edge** (Safari doesn't support Web Serial):
+
+```bash
+python3 -m http.server 8765 --bind 127.0.0.1 -d app
+```
+
+Then open <http://localhost:8765>, click **Connect** and choose *Fingerprint Unlock*. Chrome remembers the board, and the page reconnects when the KVM switch brings the board back to this Mac. To try it without hardware, open <http://localhost:8765/?demo>.
+
+The page sends the same commands as the serial console, prefixed with `@`, and the board answers in JSON lines (see the top of `firmware/src/main.cpp`).
+
+> If you change the board's password from a terminal while the page is connected, close the page first. Only one program can have the serial port open at a time.
+
+## First-time setup from a terminal
+
+You can also do the setup from a terminal instead of the app.
 
 1. Open the board's serial console. Typed commands are echoed back; passwords are not.
 
@@ -73,7 +98,9 @@ If the upload can't find the board, hold **BOOT**, tap **RST**, release **BOOT**
    status
    ```
 
-   Enrol more fingers with `enroll 1` / `enroll 2`, for example the same finger on your other hand. Once the first finger is enrolled, `setpw`, `enroll`, `delete` and `wipe` ask for an enrolled finger first. That stops anyone from plugging in a terminal and adding their own finger.
+   Add a name with `enroll 1 Right index`, `name 5 Left thumb` or `macname 1 Work MacBook`. Enrol more fingers with `enroll 1` / `enroll 2`, for example the same finger on your other hand.
+
+   Once the first finger is enrolled, `setpw`, `enroll`, `delete` and `wipe` ask for an enrolled finger first. That stops anyone from plugging in a terminal and adding their own finger. One confirming touch covers further changes for 2 minutes.
 
 3. Plug the board into a USB port on the KVM switch.
 
