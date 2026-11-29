@@ -75,12 +75,16 @@ Set a multimeter to continuity mode and check:
 - **3V3** is not connected to **GND**.
 - No two neighbouring holes are bridged with solder.
 
-Then plug the board into USB. If the sensor is wired correctly, its ring blinks blue twice when the firmware starts.
+Then plug the board into USB.
+
+- **Before flashing,** you'll only see the board's own lights: solid red for power, and a flickering blue light from the battery charger finding no battery. Both are normal.
+- **After flashing** (see the README), the sensor's ring blinks blue twice when the firmware starts and finds the sensor.
 
 ## Troubleshooting
 
 | Symptom | Likely cause |
 |---|---|
 | "Fingerprint sensor not found" in the console or app | Yellow and brown are swapped, or red/black isn't connected |
-| The app connects, but touching the sensor does nothing | White isn't connected, or the WAKEUP polarity is reversed: run `wake` in the console and set `WAKE_ACTIVE_HIGH` to match |
+| The board seems locked out right after power-up, or the ring flashes red with nobody touching it | WAKEUP polarity is reversed. Run `wake` in the console without touching the sensor: HIGH at rest means `WAKE_ACTIVE_HIGH = false` (this project's sensor), LOW means `true` |
+| The app connects, but touching the sensor does nothing | White isn't connected, blue isn't on GPIO 4, or the WAKEUP polarity is reversed (see above) |
 | The board doesn't show up on USB | The USB-C cable is charge-only, or a pin is shorted to GND |

@@ -10,6 +10,8 @@ Apple's Touch ID keyboards are paired to one Mac, so they don't work across a KV
 
 Because it's a USB device, the KVM switch moves it to whichever computer is selected, along with the monitors, keyboard and mouse. The board can't tell which computer it's plugged into, so the finger you use picks the password. It's built into a 3D-printed housing that clips onto a Logitech MX Keys.
 
+**Status:** working. Built, flashed and used to unlock a MacBook through the KVM switch on 2026-11-29.
+
 ## Hardware
 
 | Part | Details |
@@ -17,7 +19,7 @@ Because it's a USB device, the KVM switch moves it to whichever computer is sele
 | Microcontroller | **ESP32-S3 Super Mini** (board marked HW-747 V0.0.2): ESP32-S3FH4R2, 4 MB flash, 2 MB PSRAM, native USB-C |
 | Fingerprint sensor | **R503-style round capacitive sensor** with an RGB LED ring: 3.3 V, UART at 57600 baud, MX1.0 6-pin connector |
 | Housing | MX Keys Touch ID housing, modified to a 25 mm sensor hole and shortened to fit the print bed (STL/3MF kept locally in `~/3D/Touch Id`) |
-| Cable | USB-C to USB-A or USB-C, plugged into a normal USB port on the KVM switch |
+| Cable | USB-C to USB-A or USB-C data cable, plugged into a normal USB port on the KVM switch |
 
 My desk: Kensington dock (monitors) → Cable Matters KVM switch → two MacBooks. The fingerprint board plugs into the KVM switch.
 
@@ -41,6 +43,7 @@ Step-by-step instructions, including why two wires share the 3V3 hole, are in th
 | 5 | Blue | WAKEUP (finger detected) | GPIO 4 |
 | 6 | White | 3.3VT (touch-detect power) | 3V3 |
 
+- **Wire colours vary between sensor batches.** The datasheet shows green for pin 4; this project's cable has brown. Go by position in the plug: red is pin 1, white is pin 6.
 - TX and RX cross over: the sensor's TXD goes to the pin the ESP32 receives on.
 - Red and white both go into the 3V3 hole: they're the sensor's two separate power inputs (main module and always-on touch detector). Twist and tin them into one lead, under heat shrink, before soldering.
 - Leave 5V and the BAT/B+/B− pads unconnected. The sensor's data lines are 3.3 V only, and USB powers the board.
@@ -55,7 +58,11 @@ The firmware lives in [`firmware/`](firmware) and builds with PlatformIO. You do
 uvx platformio run -d firmware -t upload
 ```
 
-If the upload can't find the board, hold **BOOT**, tap **RST**, release **BOOT**, then run the command again.
+- **First flash:** a new board shows up on the Mac as Espressif's *USB JTAG/serial debug unit* (USB ID `303a:1001`) and accepts the upload directly.
+- **Later flashes:** once our firmware is running, it owns the USB port and shows up as *Fingerprint Unlock*. `platformio.ini` sends the standard 1200-baud reset so the board drops into its bootloader on its own before uploading.
+- **If an upload still can't connect,** hold **BOOT**, tap **RST**, release **BOOT**, then run the command again.
+
+After flashing, the sensor's ring blinks blue twice when the board starts and finds the sensor.
 
 ## Manager app
 
@@ -79,7 +86,16 @@ Then open <http://localhost:8765>, click **Connect** and choose *Fingerprint Unl
 
 The page sends the same commands as the serial console, prefixed with `@`, and the board answers in JSON lines (see the top of `firmware/src/main.cpp`).
 
-> If you change the board's password from a terminal while the page is connected, close the page first. Only one program can have the serial port open at a time.
+> Only one program can have the board's serial port open at a time. Close the page before opening the serial console or flashing from a terminal.
+
+## Using it with your other computers
+
+**Nothing needs to be installed on the other computers.** To them the board is a plain USB keyboard (plus a serial port they can ignore). Everything the board knows (computers, fingers and passwords) is stored on the board itself.
+
+- **Set everything up from one computer.** You can add every computer and set every password from whichever computer runs the manager app. The passwords don't have to be typed on the computer they belong to.
+- **Allow the accessory once on each Mac.** Apple-silicon Mac laptops ask before talking to a new USB accessory, and a *locked* Mac won't connect to one it hasn't seen before. The first time, switch the KVM to the other Mac **while it's unlocked** and click **Allow** if asked. After that it's remembered, and the board works at the lock screen.
+- **Keyboard Setup Assistant** may open the first time a Mac sees the board, because it identifies as a keyboard. Close it, or click through and choose ANSI.
+- Passwords are typed with a US keyboard layout, so stick to standard US-keyboard characters.
 
 ## First-time setup from a terminal
 
@@ -104,30 +120,51 @@ You can also do the setup from a terminal instead of the app.
    status
    ```
 
-   Other commands: `rename C name`, `remove C`, `name N text`, `assign N C` (move finger #N to computer C), `delete N`, `wipe`. Type `help` for the list.
+   Other commands: `rename C name`, `remove C`, `name N text`, `assign N C` (move finger #N to computer C), `delete N`, `wipe`, `wake`. Type `help` for the list.
 
    Once the first finger is enrolled, changing passwords and fingers (`setpw`, `enroll`, `assign`, `delete`, `remove`, `wipe`) asks for an enrolled finger first. That stops anyone from plugging in a terminal and adding their own finger. One confirming touch covers further changes for 2 minutes.
 
 3. Plug the board into a USB port on the KVM switch.
 
-If touches aren't detected, run `wake` and touch the sensor. If the pin goes LOW when touched, set `WAKE_ACTIVE_HIGH = false` in `firmware/src/main.cpp`.
+## What the lights mean
 
-## What the LED ring means
+**Sensor ring**
 
 | Ring | Meaning |
 |---|---|
+| 2 blue blinks at power-up | Board started and found the sensor |
 | Solid purple | Reading your finger |
 | Blue blinks | Matched: the number of blinks is the computer number, then it types that computer's password |
 | 3 red blinks | No match |
 | 5 red blinks | Matched, but that finger's computer has no password yet |
 | 2 red blinks | Locked out for 30 s after 5 failed scans |
 
+**On the ESP32 board**
+
+| Light | Meaning |
+|---|---|
+| Solid red | Power |
+| Flickering blue | The battery charger finding no battery. Normal when powered over USB only |
+
 ## How an unlock works
 
-1. The WAKEUP line goes high when a finger touches the sensor.
-2. The sensor captures the print and searches its own template store.
-3. The board looks up which computer that finger is assigned to (stored in the ESP32's flash with the computer's name and password).
-4. The ESP32 wakes the computer from USB sleep if it needs to, taps Shift to bring up the lock screen, waits 1.2 s, then types the password and presses Return.
+1. The sensor's touch detector pulls the WAKEUP line low when a finger lands. (Some R503 batches pull it high instead; see Troubleshooting.)
+2. The board asks the sensor for an image. If there's no real finger, the touch is ignored and doesn't count as a failed scan.
+3. The sensor searches its own template store and returns the matching finger's ID.
+4. The board looks up which computer that finger is assigned to, and that computer's password, in the ESP32's flash.
+5. The ESP32 wakes the computer from USB sleep if it needs to, taps Shift to bring up the lock screen, waits 1.2 s, then types the password and presses Return.
+
+## Troubleshooting
+
+| Symptom | Cause and fix |
+|---|---|
+| Upload fails with "No serial data received" | The firmware owns the USB port. Make sure `platformio.ini` has the 1200-baud reset lines, or hold **BOOT**, tap **RST**, release **BOOT** and retry |
+| The app can't connect, or connects and then says the board didn't answer | Another program has the serial port open (a terminal monitor or another Chrome tab), or the board still has its factory firmware. Close the other program, or flash the firmware |
+| "Fingerprint sensor not found" | Yellow (TXD) and brown (RXD) are swapped, or red/black isn't connected |
+| Board seems locked out straight after power-up, or the ring flashes red with nobody touching it | WAKEUP polarity is reversed. Run `wake` in the serial console without touching the sensor. If it reads HIGH at rest, set `WAKE_ACTIVE_HIGH = false` (this project's setting); if LOW, set `true`. Then reflash |
+| Touching the sensor does nothing | White (3.3VT) isn't connected, blue (WAKEUP) isn't on GPIO 4, or the polarity is reversed (see above) |
+| Unlock works on one Mac but not the other | That Mac hasn't allowed the accessory yet. Switch to it while it's unlocked and click **Allow** |
+| Board doesn't show up on USB at all | The cable is charge-only, or a pin is shorted to GND |
 
 ## Security notes
 
@@ -135,4 +172,10 @@ If touches aren't detected, run `wake` and touch the sensor. If the pin goes LOW
 - **Only touch the sensor at the lock screen.** The board can't tell whether a computer is locked. If you touch it while a computer is unlocked, it types the password into whichever app is focused.
 - Fingerprint templates stay inside the sensor. The ESP32 only receives a match ID.
 - A finger used on the wrong computer just types the wrong password, which counts as one failed login.
-- Passwords must be standard US-keyboard characters, because the board types them as a US keyboard.
+- Changes need a touch from an enrolled finger, so someone with a terminal can't add their own finger or swap a password. Reflashing the board is still possible for anyone with physical access.
+
+## Ideas for later
+
+- Install and update the firmware from the manager app (Espressif's `esptool-js` over Web Serial), with a readiness check and guided troubleshooting.
+- Turn on ESP32 flash encryption to protect the stored passwords.
+- Resize the housing's USB-C slot (currently 9.0 × 2.5 mm) to fit the cable's plug.
