@@ -29,7 +29,7 @@ Two parts from the original design aren't needed:
 **ESP32 cradle**, where the Lightning connector holder used to be:
 - **Removed** the two posts for the Lightning holder.
 - **Pocket** for the 18 × 24 × 1.15 mm board, which lies flat on the floor, centred on the USB-C opening.
-- **USB-C opening** widened from 9.0 × 2.5 mm to **9.8 × 3.95 mm**. The board's USB-C port (8.94 × 3.26 mm, sticking out 1.5 mm) sits inside the opening, flush with the outside of the wall, so a cable plugs in fully. This leaves 0.35–0.43 mm of clearance around the port.
+- **USB-C opening** widened from 9.0 × 2.5 mm to **9.8 × 3.95 mm**, keeping the rounded USB-C shape. The board's USB-C port (8.94 × 3.26 mm, sticking out 1.5 mm) sits inside the opening, flush with the outside of the wall, so a cable plugs in fully. This leaves at least 0.25 mm of clearance all round the port.
 - **Guide rails** 1 mm tall along both long edges of the board, lower than the board's top so the sensor wires can pass over them.
 - **Back stop** behind the board, so pushing a cable in doesn't shove the board backwards.
 - **Solder relief:** two 0.6 mm deep channels under the board's pin rows, so the solder joints on the back don't lift the board.
@@ -62,7 +62,7 @@ The main housing is 248.9 mm long, so it only just fits flat on a 250 × 210 mm 
 
 - **Thin floor under the solder channels:** about 0.4 mm (two layers). It's inside the housing and not load-bearing, but don't press hard on the board there.
 - **Thin floor around the sensor hole:** about 0.3 mm, left over from the original Apple module's recess. That's fine for a sensor that's simply pushed in, but too thin to clamp with the sensor's nut.
-- **Tight fit around the USB-C port:** about 0.35–0.43 mm per side. If your printer prints holes small, scale the opening up slightly in the slicer, or clean it up with a file.
+- **Tight fit around the USB-C port:** at least 0.25 mm all round. If your printer prints holes small, scale the opening up slightly in the slicer, or clean it up with a file.
 - **Unused screw holes:** the two small holes near the sensor are left over from the holder this build doesn't use.
 
 ## Licence
