@@ -28,6 +28,8 @@ My desk: Kensington dock (monitors) → Cable Matters KVM switch → two MacBook
 
 ## Wiring
 
+Step-by-step instructions, including why two wires share the 3V3 hole, are in the **[soldering guide](docs/soldering.md)**.
+
 ![Soldering diagram](docs/wiring.svg)
 
 | Sensor pin | Wire | Function | Board pin |
@@ -40,7 +42,7 @@ My desk: Kensington dock (monitors) → Cable Matters KVM switch → two MacBook
 | 6 | White | 3.3VT (touch-detect power) | 3V3 |
 
 - TX and RX cross over: the sensor's TXD goes to the pin the ESP32 receives on.
-- Red and white both go into the 3V3 hole. Twist and tin them together first.
+- Red and white both go into the 3V3 hole: they're the sensor's two separate power inputs (main module and always-on touch detector). Twist and tin them into one lead, under heat shrink, before soldering.
 - Leave 5V and the BAT/B+/B− pads unconnected. The sensor's data lines are 3.3 V only, and USB powers the board.
 - Avoid GPIO 0, 3, 45 and 46, because they affect how the chip boots. GPIO 48 is the on-board RGB LED.
 - The board's labels are on the top side. Soldering from the back mirrors the columns, so check the labels before heating anything.

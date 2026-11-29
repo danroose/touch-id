@@ -1,47 +1,64 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="680" height="440" viewBox="0 0 680 440" font-family="-apple-system, Helvetica, Arial, sans-serif">
-<title>Soldering diagram: fingerprint sensor to ESP32-S3 Super Mini</title>
-<rect width="680" height="440" fill="#ffffff"/>
-<rect x="250" y="70" width="180" height="300" rx="6" fill="#2C2C2A" stroke="#444441"/>
-<rect x="300" y="44" width="80" height="44" rx="6" fill="#B4B2A9" stroke="#5F5E5A"/>
-<text x="340" y="70" text-anchor="middle" font-size="12" fill="#2C2C2A">USB-C</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="680" height="640" viewBox="0 0 680 640" font-family="-apple-system, Helvetica, Arial, sans-serif">
+<title>Detailed soldering diagram for the ESP32-S3 Super Mini</title>
+<rect width="680" height="640" fill="#ffffff"/>
+<rect x="250" y="70" width="180" height="310" rx="6" fill="#2C2C2A" stroke="#444441"/>
+<rect x="300" y="40" width="80" height="48" rx="6" fill="#B4B2A9" stroke="#5F5E5A"/>
+<text x="340" y="68" text-anchor="middle" font-size="12" fill="#2C2C2A">USB-C</text>
+<rect x="315" y="190" width="50" height="50" rx="3" fill="none" stroke="#888780" stroke-width="0.8" transform="rotate(45 340 215)"/>
+<text x="340" y="219" text-anchor="middle" font-size="12" fill="#D3D1C7">S3</text>
 <g fill="none" stroke="#B4B2A9" stroke-width="1">
-<circle cx="270" cy="102" r="6"/><circle cx="270" cy="134" r="6"/><circle cx="270" cy="230" r="6"/><circle cx="270" cy="294" r="6"/><circle cx="270" cy="326" r="6"/><circle cx="270" cy="358" r="6"/>
-<circle cx="410" cy="102" r="6"/><circle cx="410" cy="198" r="6"/><circle cx="410" cy="230" r="6"/><circle cx="410" cy="262" r="6"/><circle cx="410" cy="294" r="6"/><circle cx="410" cy="326" r="6"/><circle cx="410" cy="358" r="6"/>
+<circle cx="270" cy="100" r="6"/><circle cx="270" cy="132" r="6"/><circle cx="270" cy="228" r="6"/><circle cx="270" cy="292" r="6"/><circle cx="270" cy="324" r="6"/><circle cx="270" cy="356" r="6"/>
+<circle cx="410" cy="100" r="6"/><circle cx="410" cy="196" r="6"/><circle cx="410" cy="228" r="6"/><circle cx="410" cy="260" r="6"/><circle cx="410" cy="292" r="6"/><circle cx="410" cy="324" r="6"/><circle cx="410" cy="356" r="6"/>
 </g>
 <g fill="#EF9F27" stroke="#FAC775" stroke-width="1.5">
-<circle cx="270" cy="166" r="7"/><circle cx="270" cy="198" r="7"/><circle cx="270" cy="262" r="7"/><circle cx="410" cy="134" r="7"/><circle cx="410" cy="166" r="7"/>
+<circle cx="270" cy="164" r="7"/><circle cx="270" cy="196" r="7"/><circle cx="270" cy="260" r="7"/><circle cx="410" cy="132" r="7"/><circle cx="410" cy="164" r="7"/>
 </g>
 <g font-size="12" fill="#D3D1C7">
-<text x="284" y="106">TX</text><text x="284" y="138">RX</text><text x="284" y="234">3</text><text x="284" y="298">5</text><text x="284" y="330">6</text><text x="284" y="362">7</text>
-<text x="396" y="106" text-anchor="end">5V</text><text x="396" y="202" text-anchor="end">13</text><text x="396" y="234" text-anchor="end">12</text><text x="396" y="266" text-anchor="end">11</text><text x="396" y="298" text-anchor="end">10</text><text x="396" y="330" text-anchor="end">9</text><text x="396" y="362" text-anchor="end">8</text>
+<text x="284" y="104">TX</text><text x="284" y="136">RX</text><text x="284" y="232">3</text><text x="284" y="296">5</text><text x="284" y="328">6</text><text x="284" y="360">7</text>
+<text x="396" y="104" text-anchor="end">5V</text><text x="396" y="200" text-anchor="end">13</text><text x="396" y="232" text-anchor="end">12</text><text x="396" y="264" text-anchor="end">11</text><text x="396" y="296" text-anchor="end">10</text><text x="396" y="328" text-anchor="end">9</text><text x="396" y="360" text-anchor="end">8</text>
 </g>
 <g font-size="14" font-weight="600" fill="#FAEEDA">
-<text x="284" y="171">1</text><text x="284" y="203">2</text><text x="284" y="267">4</text>
-<text x="396" y="139" text-anchor="end">GND</text><text x="396" y="171" text-anchor="end">3V3</text>
+<text x="284" y="169">1</text><text x="284" y="201">2</text><text x="284" y="265">4</text>
+<text x="396" y="137" text-anchor="end">GND</text><text x="396" y="169" text-anchor="end">3V3</text>
 </g>
-<line x1="196" y1="166" x2="261" y2="166" stroke="#EF9F27" stroke-width="3" stroke-linecap="round"/>
-<line x1="196" y1="198" x2="261" y2="198" stroke="#639922" stroke-width="3" stroke-linecap="round"/>
-<line x1="196" y1="262" x2="261" y2="262" stroke="#378ADD" stroke-width="3" stroke-linecap="round"/>
-<line x1="419" y1="134" x2="484" y2="134" stroke="#000000" stroke-width="3" stroke-linecap="round"/>
-<line x1="419" y1="166" x2="484" y2="166" stroke="#E24B4A" stroke-width="3" stroke-linecap="round"/>
-<path d="M484 214 L450 214 L450 172 L418 168" fill="none" stroke="#888780" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
-<path d="M484 214 L450 214 L450 172 L418 168" fill="none" stroke="#FFFFFF" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<line x1="196" y1="164" x2="261" y2="164" stroke="#EF9F27" stroke-width="3" stroke-linecap="round"/>
+<line x1="196" y1="196" x2="261" y2="196" stroke="#639922" stroke-width="3" stroke-linecap="round"/>
+<line x1="196" y1="260" x2="261" y2="260" stroke="#378ADD" stroke-width="3" stroke-linecap="round"/>
+<line x1="419" y1="132" x2="484" y2="132" stroke="#000000" stroke-width="3" stroke-linecap="round"/>
+<line x1="419" y1="164" x2="470" y2="164" stroke="#E24B4A" stroke-width="3" stroke-linecap="round"/>
+<rect x="470" y="157" width="22" height="14" rx="3" fill="#D3D1C7" stroke="#5F5E5A" stroke-width="1"/>
+<line x1="492" y1="161" x2="520" y2="161" stroke="#E24B4A" stroke-width="3" stroke-linecap="round"/>
+<line x1="492" y1="168" x2="520" y2="168" stroke="#888780" stroke-width="4.5" stroke-linecap="round"/>
+<line x1="492" y1="168" x2="520" y2="168" stroke="#FFFFFF" stroke-width="2.5" stroke-linecap="round"/>
 <g font-size="14" font-weight="600" fill="#2C2C2A">
-<text x="188" y="165" text-anchor="end">Yellow · TXD</text>
-<text x="188" y="197" text-anchor="end">Green · RXD</text>
-<text x="188" y="261" text-anchor="end">Blue/grey · WAKEUP</text>
-<text x="492" y="133">Black · GND</text>
-<text x="492" y="165">Red · 3.3V</text>
-<text x="492" y="213">White · 3.3VT</text>
+<text x="188" y="163" text-anchor="end">Yellow · TXD</text>
+<text x="188" y="195" text-anchor="end">Green · RXD</text>
+<text x="188" y="259" text-anchor="end">Blue/grey · WAKEUP</text>
+<text x="492" y="131">Black · GND</text>
+<text x="528" y="163">Red + white</text>
 </g>
 <g font-size="12" fill="#5F5E5A">
-<text x="188" y="181" text-anchor="end">sensor pin 3</text>
-<text x="188" y="213" text-anchor="end">sensor pin 4</text>
-<text x="188" y="277" text-anchor="end">sensor pin 5</text>
-<text x="492" y="149">sensor pin 2</text>
-<text x="492" y="181">sensor pin 1</text>
-<text x="492" y="229">pin 6, shares 3V3</text>
-<text x="340" y="398" text-anchor="middle">Top (component) side, USB-C up. Seen from the back, left and right swap.</text>
-<text x="340" y="418" text-anchor="middle">Orange holes are the five you solder.</text>
+<text x="188" y="179" text-anchor="end">sensor pin 3</text>
+<text x="188" y="211" text-anchor="end">sensor pin 4</text>
+<text x="188" y="275" text-anchor="end">sensor pin 5</text>
+<text x="492" y="147">sensor pin 2</text>
+<text x="528" y="179">pins 1 and 6, joined</text>
+<text x="340" y="408" text-anchor="middle">Top (component) side, USB-C up. Orange holes are the five you solder.</text>
+<text x="340" y="426" text-anchor="middle">Leave 5V, TX, RX and the back-side BAT pads empty.</text>
+</g>
+<line x1="40" y1="446" x2="640" y2="446" stroke="#D3D1C7" stroke-width="1"/>
+<text x="40" y="476" font-size="14" font-weight="600" fill="#2C2C2A">Joining red and white</text>
+<line x1="60" y1="520" x2="250" y2="520" stroke="#E24B4A" stroke-width="3" stroke-linecap="round"/>
+<path d="M60 566 L190 566 L250 528" fill="none" stroke="#888780" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M60 566 L190 566 L250 528" fill="none" stroke="#FFFFFF" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="250" y="508" width="90" height="28" rx="6" fill="#F1EFE8" stroke="#5F5E5A" stroke-width="0.8"/>
+<text x="295" y="526" text-anchor="middle" font-size="12" fill="#444441">heat shrink</text>
+<line x1="340" y1="522" x2="470" y2="522" stroke="#E24B4A" stroke-width="3" stroke-linecap="round"/>
+<circle cx="482" cy="522" r="9" fill="#EF9F27" stroke="#BA7517" stroke-width="1.5"/>
+<text x="500" y="527" font-size="14" font-weight="600" fill="#2C2C2A">3V3 hole</text>
+<g font-size="12" fill="#5F5E5A">
+<text x="60" y="508">red · sensor pin 1</text>
+<text x="60" y="588">white · sensor pin 6</text>
+<text x="350" y="550">one tinned lead goes in</text>
 </g>
 </svg>
