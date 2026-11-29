@@ -1,8 +1,9 @@
-// Fingerprint unlock for two Macs behind a KVM switch.
+// Fingerprint unlock for computers behind a KVM switch.
 //
 // The ESP32-S3 acts as a USB keyboard. The KVM switch routes it to whichever
-// Mac is selected. Each enrolled finger belongs to Mac 1 or Mac 2; a match
-// types that Mac's password and presses Return.
+// computer is selected. You add up to MAX_COMPUTERS computers, each with a
+// name and a login password, and assign each enrolled finger to one of them.
+// A match types that computer's password and presses Return.
 //
 // Hardware: ESP32-S3 Super Mini + R503-style 6-wire fingerprint sensor.
 //
@@ -11,6 +12,12 @@
 //   - the web manager app (app/) sends the same commands prefixed with `@`,
 //     and gets one JSON object per line. Every @command ends with an
 //     {"event":"ok"} or {"event":"error"} line.
+//
+// Stored in NVS (namespace "fpunlock"):
+//   c<N>n  name of computer N (its presence means computer N exists)
+//   c<N>p  password of computer N
+//   m<ID>  computer number that finger ID unlocks
+//   f<ID>  name of finger ID
 
 #include <Arduino.h>
 #include <Preferences.h>
@@ -36,6 +43,7 @@ constexpr uint32_t KEY_DELAY_MS     = 12;     // pause between typed characters
 constexpr uint8_t  MAX_FAILS        = 5;      // failed scans before a lockout
 constexpr uint32_t LOCKOUT_MS       = 30000;
 constexpr uint32_t AUTH_WINDOW_MS   = 120000; // one confirming touch covers 2 minutes of changes
+constexpr uint8_t  MAX_COMPUTERS    = 8;
 constexpr size_t   MAX_PW           = 64;
 constexpr size_t   MAX_NAME         = 24;
 
@@ -93,26 +101,41 @@ void emit(const char* event, const String& fields, const String& human) {
 void ok(const String& fields = String(), const String& human = String()) { emit("ok", fields, human); }
 void fail(const String& msg) { emit("error", ks("msg", msg), msg); }
 
+// ---------- storage ----------
+
+String compKey(uint8_t c, char field) { return String("c") + c + field; }
+String fingerNameKey(uint16_t id) { return String("f") + id; }
+String fingerMapKey(uint16_t id) { return String("m") + id; }
+
+bool computerExists(long c) {
+  return c >= 1 && c <= MAX_COMPUTERS && prefs.isKey(compKey(c, 'n').c_str());
+}
+String computerName(uint8_t c) {
+  return computerExists(c) ? prefs.getString(compKey(c, 'n').c_str()) : String("Computer ") + c;
+}
+bool hasPw(uint8_t c) { return prefs.isKey(compKey(c, 'p').c_str()); }
+bool loadPw(uint8_t c, char* out, size_t n) {
+  if (!hasPw(c)) return false;
+  return prefs.getString(compKey(c, 'p').c_str(), out, n) > 0 && out[0] != 0;
+}
+
+uint8_t fingerComputer(uint16_t id) {
+  String k = fingerMapKey(id);
+  return prefs.isKey(k.c_str()) ? prefs.getUChar(k.c_str(), 0) : 0;
+}
+String fingerName(uint16_t id) {
+  String k = fingerNameKey(id);
+  return prefs.isKey(k.c_str()) ? prefs.getString(k.c_str()) : String();
+}
+void forgetFinger(uint16_t id) {
+  prefs.remove(fingerNameKey(id).c_str());
+  prefs.remove(fingerMapKey(id).c_str());
+}
+
 // ---------- helpers ----------
 
 void led(uint8_t mode, uint8_t color, uint8_t count = 0, uint8_t speed = 80) {
   if (sensorOk) finger.LEDcontrol(mode, speed, color, count);
-}
-
-// Fingers 1..capacity/2-1 unlock Mac 1; the upper half unlocks Mac 2.
-uint16_t firstId(uint8_t mac) { return mac == 1 ? 1 : capacity / 2; }
-uint16_t lastId(uint8_t mac)  { return mac == 1 ? capacity / 2 - 1 : capacity - 1; }
-uint8_t  macForId(uint16_t id) { return id < capacity / 2 ? 1 : 2; }
-const char* pwKey(uint8_t mac) { return mac == 1 ? "pw1" : "pw2"; }
-String nameKey(uint16_t id) { return String("f") + id; }
-const char* macNameKey(uint8_t mac) { return mac == 1 ? "mac1" : "mac2"; }
-
-String fingerName(uint16_t id) {
-  String k = nameKey(id);
-  return prefs.isKey(k.c_str()) ? prefs.getString(k.c_str()) : String();
-}
-String macName(uint8_t mac) {
-  return prefs.isKey(macNameKey(mac)) ? prefs.getString(macNameKey(mac)) : String("Mac ") + mac;
 }
 
 bool lockedOut() {
@@ -122,6 +145,9 @@ bool lockedOut() {
 bool printableAscii(const char* s) {
   for (; *s; ++s) if (*s < 0x20 || *s > 0x7E) return false;
   return true;
+}
+bool validName(const String& s) {
+  return s.length() <= MAX_NAME && printableAscii(s.c_str());
 }
 
 bool connectSensor() {
@@ -168,11 +194,20 @@ uint16_t templateCount() {
   return finger.getTemplateCount() == FINGERPRINT_OK ? finger.templateCount : 0;
 }
 
-bool hasPw(uint8_t mac) { return prefs.isKey(pwKey(mac)); }
+bool fingerExists(long id) {
+  return id >= 1 && id < capacity && finger.loadModel(id) == FINGERPRINT_OK;
+}
 
-bool loadPw(uint8_t mac, char* out, size_t n) {
-  if (!hasPw(mac)) return false;
-  return prefs.getString(pwKey(mac), out, n) > 0 && out[0] != 0;
+// Calls fn(id) for every enrolled finger.
+template <typename F>
+void forEachFinger(F fn) {
+  uint16_t count = templateCount();
+  uint16_t found = 0;
+  for (uint16_t i = 1; i < capacity && found < count; i++) {
+    if (finger.loadModel(i) != FINGERPRINT_OK) continue;
+    found++;
+    fn(i);
+  }
 }
 
 void wakeHost() {
@@ -248,64 +283,105 @@ int readHidden(char* buf, size_t n, uint32_t timeoutMs = 60000) {
 
 void cmdHelp() {
   Serial.println(
-    "\nCommands:\n"
-    "  status            sensor info, enrolled fingers, which passwords are set\n"
-    "  setpw 1|2         store the password for Mac 1 or Mac 2 (typed hidden, twice)\n"
-    "  enroll 1|2 [name] add a finger that unlocks Mac 1 or Mac 2\n"
-    "  name N text       name finger #N, e.g. name 1 Right index\n"
-    "  macname 1|2 text  name a Mac, e.g. macname 1 Work MacBook\n"
-    "  test              scan a finger and show which Mac it unlocks (types nothing)\n"
-    "  delete N          remove finger #N\n"
-    "  wipe              remove all fingers, names and both passwords\n"
-    "  wake              show the WAKEUP pin level for 10 s (to check polarity)\n"
-    "After the first finger is enrolled, setpw/enroll/delete/wipe ask for an enrolled finger.");
+    "\nComputers:\n"
+    "  add [name]          add a computer, e.g. add Work MacBook\n"
+    "  rename C text       rename computer C\n"
+    "  setpw C             store computer C's login password (typed hidden, twice)\n"
+    "  remove C            remove computer C, its password and its fingers\n"
+    "Fingers:\n"
+    "  enroll C [name]     add a finger that unlocks computer C, e.g. enroll 1 Right index\n"
+    "  name N text         name finger #N\n"
+    "  assign N C          make finger #N unlock computer C instead\n"
+    "  delete N            remove finger #N\n"
+    "Other:\n"
+    "  status              computers, fingers and which passwords are set\n"
+    "  test                scan a finger and show which computer it unlocks (types nothing)\n"
+    "  wipe                remove everything\n"
+    "  wake                show the WAKEUP pin level for 10 s (to check polarity)\n"
+    "After the first finger is enrolled, changes to passwords and fingers ask for an enrolled finger.");
 }
 
 void cmdStatus() {
   uint16_t count = templateCount();
-  String fingers;
-  uint16_t found = 0;
-  for (uint16_t i = 1; i < capacity && found < count; i++) {
-    if (finger.loadModel(i) != FINGERPRINT_OK) continue;
-    found++;
-    if (wantJson()) {
-      if (fingers.length()) fingers += ',';
-      fingers += "{" + kv("id", i) + "," + kv("mac", macForId(i)) + "," + ks("name", fingerName(i)) + "}";
-    } else {
-      String n = fingerName(i);
-      fingers += String("  #") + i + " -> " + macName(macForId(i)) + (n.length() ? "  (" + n + ")" : "") + "\n";
-    }
-  }
   if (wantJson()) {
-    String macs;
-    for (uint8_t m = 1; m <= 2; m++) {
-      if (m > 1) macs += ',';
-      macs += "{" + kv("n", m) + "," + ks("name", macName(m)) + "," + kb("pw", hasPw(m)) + "}";
+    String comps;
+    for (uint8_t c = 1; c <= MAX_COMPUTERS; c++) {
+      if (!computerExists(c)) continue;
+      if (comps.length()) comps += ',';
+      comps += "{" + kv("n", c) + "," + ks("name", computerName(c)) + "," + kb("pw", hasPw(c)) + "}";
     }
+    String fingers;
+    forEachFinger([&](uint16_t id) {
+      if (fingers.length()) fingers += ',';
+      fingers += "{" + kv("id", id) + "," + kv("computer", fingerComputer(id)) + "," +
+                 ks("name", fingerName(id)) + "}";
+    });
     emit("info", kv("capacity", capacity) + "," + kv("count", count) + "," +
-                 kb("locked", lockedOut()) + ",\"macs\":[" + macs + "],\"fingers\":[" + fingers + "]", "");
+                 kv("max", MAX_COMPUTERS) + "," + kb("locked", lockedOut()) +
+                 ",\"computers\":[" + comps + "],\"fingers\":[" + fingers + "]", "");
     ok();
     return;
   }
   Serial.printf("Sensor: OK, capacity %u, %u finger(s) enrolled\n", capacity, count);
-  for (uint8_t m = 1; m <= 2; m++) {
-    Serial.printf("%s (Mac %u): password %s\n", macName(m).c_str(), m, hasPw(m) ? "set" : "NOT set");
+  bool anyComp = false;
+  for (uint8_t c = 1; c <= MAX_COMPUTERS; c++) {
+    if (!computerExists(c)) continue;
+    anyComp = true;
+    Serial.printf("Computer %u: %s, password %s\n", c, computerName(c).c_str(), hasPw(c) ? "set" : "NOT set");
   }
-  Serial.print(fingers.length() ? fingers : String("  no fingers enrolled\n"));
+  if (!anyComp) Serial.println("No computers yet. Add one with: add Work MacBook");
+  forEachFinger([&](uint16_t id) {
+    uint8_t c = fingerComputer(id);
+    String n = fingerName(id);
+    Serial.printf("  finger #%u -> %s%s\n", id,
+                  computerExists(c) ? computerName(c).c_str() : "(not assigned)",
+                  n.length() ? ("  (" + n + ")").c_str() : "");
+  });
 }
 
-void cmdSetPw(uint8_t mac) {
+void cmdAdd(const String& name) {
+  if (!validName(name)) { fail("Names can be up to 24 plain characters."); return; }
+  uint8_t c = 0;
+  for (uint8_t i = 1; i <= MAX_COMPUTERS; i++) if (!computerExists(i)) { c = i; break; }
+  if (!c) { fail(String("You can have up to ") + MAX_COMPUTERS + " computers."); return; }
+  prefs.putString(compKey(c, 'n').c_str(), name.length() ? name : String("Computer ") + c);
+  ok(kv("computer", c), String("Added computer ") + c + ": " + computerName(c) + ".");
+}
+
+void cmdRename(long c, const String& name) {
+  if (!computerExists(c)) { fail("No such computer. See status."); return; }
+  if (!validName(name)) { fail("Names can be up to 24 plain characters."); return; }
+  prefs.putString(compKey(c, 'n').c_str(), name.length() ? name : String("Computer ") + c);
+  ok(kv("computer", c), "Renamed.");
+}
+
+void cmdRemove(long c) {
+  if (!computerExists(c)) { fail("No such computer. See status."); return; }
+  if (!authorize()) return;
+  uint16_t removed = 0;
+  forEachFinger([&](uint16_t id) {
+    if (fingerComputer(id) != c) return;
+    if (finger.deleteModel(id) == FINGERPRINT_OK) { forgetFinger(id); removed++; }
+  });
+  prefs.remove(compKey(c, 'p').c_str());
+  prefs.remove(compKey(c, 'n').c_str());
+  ok(kv("computer", c) + "," + kv("fingers", removed),
+     String("Removed the computer and ") + removed + " finger(s).");
+}
+
+void cmdSetPw(long c) {
+  if (!computerExists(c)) { fail("No such computer. See status."); return; }
   if (!authorize()) return;
   char a[MAX_PW + 1], b[MAX_PW + 1];
   int la, lb;
   if (jsonCmd) {
     // The app asks twice and checks the entries match before sending one line.
-    emit("password", kv("mac", mac), "");
+    emit("password", kv("computer", c), "");
     la = readHidden(a, sizeof a);
     memcpy(b, a, sizeof a);
     lb = la;
   } else {
-    Serial.printf("Type the %s password and press Enter (nothing is shown):\n", macName(mac).c_str());
+    Serial.printf("Type the %s password and press Enter (nothing is shown):\n", computerName(c).c_str());
     la = readHidden(a, sizeof a);
     Serial.println("Type it again:");
     lb = readHidden(b, sizeof b);
@@ -316,28 +392,25 @@ void cmdSetPw(uint8_t mac) {
   } else if (!printableAscii(a)) {
     fail("Not saved: only standard US-keyboard characters can be typed.");
   } else {
-    prefs.putString(pwKey(mac), a);
-    ok(kv("mac", mac), "Saved the " + macName(mac) + " password.");
+    prefs.putString(compKey(c, 'p').c_str(), a);
+    ok(kv("computer", c), "Saved the " + computerName(c) + " password.");
   }
   memset(a, 0, sizeof a);
   memset(b, 0, sizeof b);
 }
 
-bool validName(const String& s) {
-  return s.length() <= MAX_NAME && printableAscii(s.c_str());
-}
-
-void cmdEnroll(uint8_t mac, const String& name) {
+void cmdEnroll(long c, const String& name) {
+  if (!computerExists(c)) { fail("No such computer. Add one first (add Work MacBook)."); return; }
   if (!validName(name)) { fail("Names can be up to 24 plain characters."); return; }
   if (!authorize()) return;
   int id = -1;
-  for (uint16_t i = firstId(mac); i <= lastId(mac); i++) {
+  for (uint16_t i = 1; i < capacity; i++) {
     if (finger.loadModel(i) != FINGERPRINT_OK) { id = i; break; }
   }
-  if (id < 0) { fail("No free slots for that Mac."); return; }
+  if (id < 0) { fail("The sensor is full."); return; }
 
-  emit("enrolling", kv("id", id) + "," + kv("mac", mac),
-       String("Enrolling finger #") + id + " for " + macName(mac) + ".");
+  emit("enrolling", kv("id", id) + "," + kv("computer", c),
+       String("Enrolling finger #") + id + " for " + computerName(c) + ".");
   for (uint8_t pass = 1; pass <= 2; pass++) {
     emit("place", kv("step", pass), String("Place the finger on the sensor (") + pass + " of 2)...");
     led(LED_BREATH, C_BLUE);
@@ -348,10 +421,11 @@ void cmdEnroll(uint8_t mac, const String& name) {
     }
     if (pass == 1 && finger.fingerSearch(1) == FINGERPRINT_OK) {
       uint16_t dup = finger.fingerID;
+      uint8_t dc = fingerComputer(dup);
       led(LED_FLASH, C_RED, 3);
       waitForLift();
-      fail(String("That finger is already enrolled as #") + dup + " for " + macName(macForId(dup)) +
-           ". Use a different finger.");
+      fail(String("That finger is already enrolled as #") + dup +
+           (computerExists(dc) ? " for " + computerName(dc) : String()) + ". Use a different finger.");
       return;
     }
     led(LED_FLASH, C_BLUE, 1);
@@ -369,25 +443,29 @@ void cmdEnroll(uint8_t mac, const String& name) {
     fail("The sensor couldn't save the finger.");
     return;
   }
-  if (name.length()) prefs.putString(nameKey(id).c_str(), name);
+  forgetFinger(id);  // clear anything left over in this slot
+  prefs.putUChar(fingerMapKey(id).c_str(), (uint8_t)c);
+  if (name.length()) prefs.putString(fingerNameKey(id).c_str(), name);
   led(LED_FLASH, C_BLUE, 3);
-  ok(kv("id", id) + "," + kv("mac", mac), String("Saved finger #") + id + " for " + macName(mac) + ".");
+  ok(kv("id", id) + "," + kv("computer", c),
+     String("Saved finger #") + id + " for " + computerName(c) + ".");
 }
 
-void cmdName(int id, const String& name) {
-  if (id <= 0 || id >= capacity) { fail("Usage: name N text"); return; }
+void cmdName(long id, const String& name) {
+  if (!fingerExists(id)) { fail("No such finger. See status."); return; }
   if (!validName(name)) { fail("Names can be up to 24 plain characters."); return; }
-  if (name.length()) prefs.putString(nameKey(id).c_str(), name);
-  else prefs.remove(nameKey(id).c_str());
+  if (name.length()) prefs.putString(fingerNameKey(id).c_str(), name);
+  else prefs.remove(fingerNameKey(id).c_str());
   ok(kv("id", id), "Named.");
 }
 
-void cmdMacName(int mac, const String& name) {
-  if (mac != 1 && mac != 2) { fail("Usage: macname 1|2 text"); return; }
-  if (!validName(name)) { fail("Names can be up to 24 plain characters."); return; }
-  if (name.length()) prefs.putString(macNameKey(mac), name);
-  else prefs.remove(macNameKey(mac));
-  ok(kv("mac", mac), "Named.");
+void cmdAssign(long id, long c) {
+  if (!fingerExists(id)) { fail("No such finger. See status."); return; }
+  if (!computerExists(c)) { fail("No such computer. See status."); return; }
+  if (!authorize()) return;
+  prefs.putUChar(fingerMapKey(id).c_str(), (uint8_t)c);
+  ok(kv("id", id) + "," + kv("computer", c),
+     String("Finger #") + id + " now unlocks " + computerName(c) + ".");
 }
 
 void cmdTest() {
@@ -400,19 +478,21 @@ void cmdTest() {
     fail("No match.");
     return;
   }
-  uint8_t mac = macForId(id);
-  led(LED_FLASH, C_BLUE, mac);
+  uint8_t c = fingerComputer(id);
+  if (!computerExists(c)) c = 0;
+  led(LED_FLASH, c ? C_BLUE : C_PURPLE, c ? c : 1);
   waitForLift();
   String n = fingerName(id);
-  ok(kv("id", id) + "," + kv("mac", mac) + "," + ks("name", n),
-     String("Finger #") + id + (n.length() ? " (" + n + ")" : "") + " -> " + macName(mac) + ".");
+  ok(kv("id", id) + "," + kv("computer", c) + "," + ks("name", n),
+     String("Finger #") + id + (n.length() ? " (" + n + ")" : "") + " -> " +
+     (c ? computerName(c) : String("not assigned to a computer")) + ".");
 }
 
-void cmdDelete(int id) {
-  if (id <= 0 || id >= capacity) { fail("Usage: delete N (see status)"); return; }
+void cmdDelete(long id) {
+  if (!fingerExists(id)) { fail("No such finger. See status."); return; }
   if (!authorize()) return;
   if (finger.deleteModel(id) != FINGERPRINT_OK) { fail("Couldn't delete that finger."); return; }
-  prefs.remove(nameKey(id).c_str());
+  forgetFinger(id);
   ok(kv("id", id), "Deleted.");
 }
 
@@ -421,7 +501,7 @@ void cmdWipe() {
   finger.emptyDatabase();
   prefs.clear();
   authUntil = 0;
-  ok("", "All fingers, names and both passwords removed.");
+  ok("", "All computers, fingers, names and passwords removed.");
 }
 
 void cmdWake() {
@@ -444,9 +524,9 @@ void runCommand(String line, bool fromApp) {
   String arg = sp < 0 ? String() : line.substring(sp + 1);
   arg.trim();
   cmd.toLowerCase();
-  // Second argument (names), e.g. "enroll 1 Right index".
-  int sp2 = arg.indexOf(' ');
+  // First argument as a number, and the text after it, e.g. "enroll 1 Right index".
   long n = arg.toInt();
+  int sp2 = arg.indexOf(' ');
   String rest = sp2 < 0 ? String() : arg.substring(sp2 + 1);
   rest.trim();
 
@@ -455,17 +535,20 @@ void runCommand(String line, bool fromApp) {
   if (fromApp) appMode = true;
 
   if (cmd == "help") { cmdHelp(); if (fromApp) ok(); }
-  else if (cmd == "hello") ok(ks("fw", "touch-id 2") + "," + kb("sensor", sensorOk), "Hello.");
+  else if (cmd == "hello") ok(ks("fw", "touch-id 3") + "," + kb("sensor", sensorOk), "Hello.");
   else if (cmd == "wake") { cmdWake(); if (fromApp) ok(); }
   else if (!sensorOk) fail("Sensor not connected. Check the wiring.");
   else if (cmd == "status" || cmd == "info") cmdStatus();
+  else if (cmd == "add")     cmdAdd(arg);
+  else if (cmd == "rename")  cmdRename(n, rest);
+  else if (cmd == "remove")  cmdRemove(n);
+  else if (cmd == "setpw")   cmdSetPw(n);
+  else if (cmd == "enroll")  cmdEnroll(n, rest);
+  else if (cmd == "name")    cmdName(n, rest);
+  else if (cmd == "assign")  cmdAssign(n, rest.toInt());
+  else if (cmd == "delete")  cmdDelete(n);
   else if (cmd == "test")    cmdTest();
   else if (cmd == "wipe")    cmdWipe();
-  else if (cmd == "delete")  cmdDelete((int)n);
-  else if (cmd == "name")    cmdName((int)n, rest);
-  else if (cmd == "macname") cmdMacName((int)n, rest);
-  else if (cmd == "setpw"  && (n == 1 || n == 2)) cmdSetPw((uint8_t)n);
-  else if (cmd == "enroll" && (n == 1 || n == 2)) cmdEnroll((uint8_t)n, rest);
   else fail("Unknown command. Type help.");
 
   led(LED_OFF, C_BLUE);
@@ -528,22 +611,23 @@ void handleTouch() {
   }
   failCount = 0;
 
-  uint8_t mac = macForId(id);
+  uint8_t c = fingerComputer(id);
   char pw[MAX_PW + 1] = {0};
-  if (!loadPw(mac, pw, sizeof pw)) {
-    emit("nopw", kv("id", id) + "," + kv("mac", mac),
-         String("Finger #") + id + " is for " + macName(mac) + ", but no password is set (setpw " + mac + ").");
+  if (!computerExists(c) || !loadPw(c, pw, sizeof pw)) {
+    emit("nopw", kv("id", id) + "," + kv("computer", computerExists(c) ? c : 0),
+         String("Finger #") + id + " matched, but " +
+         (computerExists(c) ? computerName(c) + " has no password set." : String("it isn't assigned to a computer.")));
     led(LED_FLASH, C_RED, 5);
     waitForLift();
     return;
   }
 
-  led(LED_FLASH, C_BLUE, mac);  // 1 blink = Mac 1, 2 blinks = Mac 2
+  led(LED_FLASH, C_BLUE, c);  // blinks = computer number
   wakeHost();
   typeSecret(pw);
   memset(pw, 0, sizeof pw);
-  emit("unlock", kv("id", id) + "," + kv("mac", mac) + "," + ks("name", fingerName(id)),
-       String("Finger #") + id + " matched: typed the " + macName(mac) + " password.");
+  emit("unlock", kv("id", id) + "," + kv("computer", c) + "," + ks("name", fingerName(id)),
+       String("Finger #") + id + " matched: typed the " + computerName(c) + " password.");
   waitForLift();
   led(LED_OFF, C_BLUE);
 }

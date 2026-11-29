@@ -11,6 +11,7 @@ const $ = (sel, root = document) => root.querySelector(sel);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => (
   { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const PLAIN = /^[\x20-\x7E]*$/;
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 const ICONS = {
   fingerprint: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -20,6 +21,8 @@ const ICONS = {
     <path d="M19.7 14.6c-.1.9-.3 1.7-.5 2.5"/></svg>`,
   laptop: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true">
     <rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 19h20"/></svg>`,
+  plus: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+    <path d="M12 5v14M5 12h14"/></svg>`,
 };
 function paintIcons(root = document) {
   root.querySelectorAll('[data-icon]').forEach((el) => { el.innerHTML = ICONS[el.dataset.icon] || ''; });
@@ -95,21 +98,21 @@ class DemoTransport {
     this.onLine = onLine;
     this.onClose = onClose;
     this.capacity = 200;
-    this.macs = [
+    this.max = 8;
+    this.computers = [
       { n: 1, name: 'Work MacBook', pw: true },
       { n: 2, name: 'Home MacBook', pw: false },
     ];
     this.fingers = [
-      { id: 1, mac: 1, name: 'Right index' },
-      { id: 2, mac: 1, name: 'Left index' },
-      { id: 100, mac: 2, name: 'Right middle' },
+      { id: 1, computer: 1, name: 'Right index' },
+      { id: 2, computer: 1, name: 'Left index' },
+      { id: 3, computer: 2, name: 'Right middle' },
     ];
     this.authUntil = 0;
     this.awaitingPw = 0;
   }
   async open() {
-    // Show a couple of unlock events so the activity list isn't empty.
-    setTimeout(() => this.send({ event: 'unlock', id: 1, mac: 1, name: 'Right index' }), 1500);
+    setTimeout(() => this.send({ event: 'unlock', id: 1, computer: 1, name: 'Right index' }), 1500);
   }
   async close() { this.onClose(); }
   send(obj) { this.onLine(JSON.stringify(obj)); }
@@ -118,44 +121,81 @@ class DemoTransport {
     let t = 0;
     for (const [d, obj] of steps) { t += d; setTimeout(() => this.send(obj), t); }
   }
-  needsAuth() { return this.fingers.length > 0 && Date.now() > this.authUntil; }
   authSteps() {
-    if (!this.needsAuth()) return [];
+    if (this.fingers.length === 0 || Date.now() < this.authUntil) return [];
     this.authUntil = Date.now() + 120000;
     return [[150, { event: 'auth' }], [1800, { event: 'auth_ok', id: this.fingers[0].id }]];
   }
+  comp(n) { return this.computers.find((c) => c.n === n); }
   async write(text) {
     for (const line of text.split('\n')) if (line) this.handle(line);
   }
   handle(line) {
     if (this.awaitingPw) {
-      const mac = this.awaitingPw;
+      this.comp(this.awaitingPw).pw = true;
+      this.play([[400, { event: 'ok', computer: this.awaitingPw }]]);
       this.awaitingPw = 0;
-      this.macs[mac - 1].pw = true;
-      this.play([[400, { event: 'ok', mac }]]);
       return;
     }
     if (!line.startsWith('@')) return;
-    const [cmd, a = '', ...rest] = line.slice(1).split(' ');
+    const body = line.slice(1);
+    const [cmd, a = ''] = body.split(' ');
+    const arg = body.slice(cmd.length + 1).trim();
     const n = parseInt(a, 10);
-    const text = rest.join(' ');
+    const rest = arg.slice(a.length).trim();
     const ok = (extra = {}) => ({ event: 'ok', ...extra });
     const err = (msg) => ({ event: 'error', msg });
+    const noComp = () => this.play([[80, err('No such computer.')]]);
 
     switch (cmd) {
-      case 'hello': this.play([[80, ok({ fw: 'touch-id 2 (demo)', sensor: true })]]); break;
+      case 'hello': this.play([[80, ok({ fw: 'touch-id 3 (demo)', sensor: true })]]); break;
       case 'info':
-        this.play([[250, { event: 'info', capacity: this.capacity, count: this.fingers.length, locked: false,
-          macs: this.macs, fingers: this.fingers }], [10, ok()]]);
+        this.play([[250, { event: 'info', capacity: this.capacity, count: this.fingers.length, max: this.max,
+          locked: false, computers: this.computers, fingers: this.fingers }], [10, ok()]]);
         break;
-      case 'macname': this.macs[n - 1].name = text || `Mac ${n}`; this.play([[150, ok({ mac: n })]]); break;
+      case 'add': {
+        let c = 1;
+        while (this.comp(c)) c++;
+        if (c > this.max) { this.play([[80, err(`You can have up to ${this.max} computers.`)]]); break; }
+        this.computers.push({ n: c, name: arg || `Computer ${c}`, pw: false });
+        this.computers.sort((x, y) => x.n - y.n);
+        this.play([[150, ok({ computer: c })]]);
+        break;
+      }
+      case 'rename':
+        if (!this.comp(n)) { noComp(); break; }
+        this.comp(n).name = rest || `Computer ${n}`;
+        this.play([[150, ok({ computer: n })]]);
+        break;
+      case 'remove': {
+        if (!this.comp(n)) { noComp(); break; }
+        const steps = this.authSteps();
+        const before = this.fingers.length;
+        this.fingers = this.fingers.filter((f) => f.computer !== n);
+        this.computers = this.computers.filter((c) => c.n !== n);
+        this.play([...steps, [400, ok({ computer: n, fingers: before - this.fingers.length })]]);
+        break;
+      }
+      case 'setpw':
+        if (!this.comp(n)) { noComp(); break; }
+        this.play([...this.authSteps(), [300, { event: 'password', computer: n }]]);
+        this.awaitingPw = n;
+        break;
       case 'name': {
         const f = this.fingers.find((x) => x.id === n);
-        if (f) f.name = text;
+        if (f) f.name = rest;
         this.play([[150, f ? ok({ id: n }) : err('No such finger.')]]);
         break;
       }
-      case 'setpw': this.play([...this.authSteps(), [300, { event: 'password', mac: n }]]); this.awaitingPw = n; break;
+      case 'assign': {
+        const f = this.fingers.find((x) => x.id === n);
+        const c = parseInt(rest, 10);
+        if (!f || !this.comp(c)) { this.play([[80, err('No such finger or computer.')]]); break; }
+        const steps = this.authSteps();
+        f.computer = c;
+        this.play([...steps, [300, ok({ id: n, computer: c })]]);
+        break;
+      }
       case 'delete': {
         const steps = this.authSteps();
         this.fingers = this.fingers.filter((x) => x.id !== n);
@@ -165,29 +205,30 @@ class DemoTransport {
       case 'wipe': {
         const steps = this.authSteps();
         this.fingers = [];
-        this.macs.forEach((m) => { m.pw = false; m.name = `Mac ${m.n}`; });
+        this.computers = [];
         this.play([...steps, [600, ok()]]);
         break;
       }
       case 'test': {
         const f = this.fingers[Math.floor(Math.random() * this.fingers.length)];
         this.play([[100, { event: 'touch' }],
-          [2000, f ? ok({ id: f.id, mac: f.mac, name: f.name }) : err('No match.')]]);
+          [2000, f ? ok({ id: f.id, computer: f.computer, name: f.name }) : err('No match.')]]);
         break;
       }
       case 'enroll': {
+        if (!this.comp(n)) { noComp(); break; }
         const used = new Set(this.fingers.map((f) => f.id));
-        let id = n === 1 ? 1 : 100;
+        let id = 1;
         while (used.has(id)) id++;
         const steps = this.authSteps();
-        this.fingers.push({ id, mac: n, name: text });
+        this.fingers.push({ id, computer: n, name: rest });
         this.play([...steps,
-          [200, { event: 'enrolling', id, mac: n }],
+          [200, { event: 'enrolling', id, computer: n }],
           [100, { event: 'place', step: 1 }],
           [2200, { event: 'lift', step: 1 }],
           [1200, { event: 'place', step: 2 }],
           [2200, { event: 'lift', step: 2 }],
-          [900, ok({ id, mac: n })]]);
+          [900, ok({ id, computer: n })]]);
         break;
       }
       default: this.play([[50, err('Unknown command.')]]);
@@ -263,14 +304,26 @@ class Device {
 const state = { connected: false, connecting: false, info: null };
 const dev = new Device({ onEvent: onBoardEvent, onClose: onDisconnected });
 
-function macName(n) {
-  return state.info?.macs.find((m) => m.n === n)?.name || `Mac ${n}`;
-}
-function fingerLabel(f) {
-  return f.name ? f.name : `Finger #${f.id}`;
-}
+const computers = () => state.info?.computers ?? [];
+const computer = (n) => computers().find((c) => c.n === n);
+const computerName = (n) => computer(n)?.name || 'an unassigned computer';
+const fingerLabel = (f) => f.name || `Finger #${f.id}`;
 
 // ---------- rendering ----------
+
+function fingerRow(f) {
+  const moveBtn = computers().length > 1 || !computer(f.computer)
+    ? `<button class="ghost sm" data-act="assign" data-id="${f.id}">Move</button>` : '';
+  return `
+    <li data-id="${f.id}">
+      <span class="fp-ico" data-icon="fingerprint"></span>
+      <span class="fname">${f.name ? esc(f.name) : '<span class="muted">Unnamed finger</span>'}</span>
+      <span class="fid">#${f.id}</span>
+      <button class="ghost sm" data-act="rename" data-id="${f.id}">Rename</button>
+      ${moveBtn}
+      <button class="ghost sm danger-text" data-act="delete" data-id="${f.id}">Remove</button>
+    </li>`;
+}
 
 function render() {
   const pill = $('#connState');
@@ -288,40 +341,64 @@ function render() {
   if (!state.connected || !state.info) return;
 
   const info = state.info;
-  const setCount = info.macs.filter((m) => m.pw).length;
-  $('#summary').innerHTML = `<strong>${info.count}</strong> finger${info.count === 1 ? '' : 's'} enrolled · `
-    + `<strong>${setCount} of 2</strong> passwords saved`
-    + (info.locked ? ' · <span class="muted">sensor locked for a moment after failed scans</span>' : '');
+  const comps = computers();
+  const setCount = comps.filter((c) => c.pw).length;
+  $('#summary').innerHTML = comps.length
+    ? `<strong>${plural(comps.length, 'computer')}</strong> · <strong>${plural(info.count, 'finger')}</strong> · `
+      + `<strong>${setCount} of ${comps.length}</strong> password${comps.length === 1 ? '' : 's'} saved`
+      + (info.locked ? ' · <span class="muted">sensor locked for a moment after failed scans</span>' : '')
+    : 'No computers yet';
+  $('#testBtn').disabled = info.count === 0;
 
-  $('#macs').innerHTML = info.macs.map((m) => {
-    const fingers = info.fingers.filter((f) => f.mac === m.n);
+  const cards = comps.map((c) => {
+    const fingers = info.fingers.filter((f) => f.computer === c.n);
     const rows = fingers.length
-      ? fingers.map((f) => `
-        <li data-id="${f.id}">
-          <span class="fp-ico" data-icon="fingerprint"></span>
-          <span class="fname">${f.name ? esc(f.name) : '<span class="muted">Unnamed finger</span>'}</span>
-          <span class="fid">#${f.id}</span>
-          <button class="ghost sm" data-act="rename" data-id="${f.id}">Rename</button>
-          <button class="ghost sm danger-text" data-act="delete" data-id="${f.id}">Remove</button>
-        </li>`).join('')
-      : '<li class="empty-row">No fingers yet. Add one to unlock this Mac.</li>';
+      ? fingers.map(fingerRow).join('')
+      : '<li class="empty-row">No fingers yet. Add one to unlock this computer.</li>';
     return `
       <article class="card mac">
         <div class="mac-head">
           <span class="mac-icon" data-icon="laptop"></span>
-          <div class="mac-title"><h2>${esc(m.name)}</h2><span class="muted">Mac ${m.n}</span></div>
-          <button class="ghost sm" data-act="rename-mac" data-mac="${m.n}">Rename</button>
+          <div class="mac-title"><h2>${esc(c.name)}</h2><span class="muted">Computer ${c.n}</span></div>
+          <button class="ghost sm" data-act="rename-computer" data-computer="${c.n}">Rename</button>
+          <button class="ghost sm danger-text" data-act="remove-computer" data-computer="${c.n}">Remove</button>
         </div>
-        <div class="pw-row ${m.pw ? 'ok' : 'missing'}">
+        <div class="pw-row ${c.pw ? 'ok' : 'missing'}">
           <span class="dot"></span>
-          <span class="text">${m.pw ? 'Password saved' : 'No password saved yet'}</span>
-          <button class="sm" data-act="setpw" data-mac="${m.n}">${m.pw ? 'Change' : 'Set password'}</button>
+          <span class="text">${c.pw ? 'Password saved' : 'No password saved yet'}</span>
+          <button class="sm" data-act="setpw" data-computer="${c.n}">${c.pw ? 'Change' : 'Set password'}</button>
         </div>
         <h3>Fingers <span class="count">${fingers.length}</span></h3>
         <ul class="fingers">${rows}</ul>
-        <button class="primary wide" data-act="enroll" data-mac="${m.n}">Add a finger</button>
+        <button class="primary wide" data-act="enroll" data-computer="${c.n}">Add a finger</button>
       </article>`;
-  }).join('');
+  });
+
+  // Fingers whose computer is missing (shouldn't normally happen).
+  const orphans = info.fingers.filter((f) => !computer(f.computer));
+  if (orphans.length) {
+    cards.push(`
+      <article class="card mac">
+        <div class="mac-head">
+          <span class="mac-icon" data-icon="fingerprint"></span>
+          <div class="mac-title"><h2>Not assigned</h2><span class="muted">These fingers don't unlock anything yet</span></div>
+        </div>
+        <ul class="fingers">${orphans.map(fingerRow).join('')}</ul>
+      </article>`);
+  }
+
+  const max = info.max ?? 8;
+  cards.push(comps.length < max
+    ? `<button class="card add-card" data-act="add-computer">
+         <span class="add-icon" data-icon="plus"></span>
+         <span class="add-title">${comps.length ? 'Add a computer' : 'Add your first computer'}</span>
+         <span class="muted small">${comps.length
+            ? `Each computer has its own password and fingers. Up to ${max}.`
+            : 'Give it a name, then set its password and add a finger.'}</span>
+       </button>`
+    : `<div class="card add-card full"><span class="muted small">This board holds up to ${max} computers.</span></div>`);
+
+  $('#macs').innerHTML = cards.join('');
   paintIcons($('#macs'));
 }
 
@@ -348,7 +425,7 @@ function flashFinger(id) {
 function onBoardEvent(ev) {
   switch (ev.event) {
     case 'unlock':
-      addLog(`Unlocked <strong>${esc(macName(ev.mac))}</strong> with ${esc(ev.name || `finger #${ev.id}`)}`, 'ok');
+      addLog(`Unlocked <strong>${esc(computerName(ev.computer))}</strong> with ${esc(ev.name || `finger #${ev.id}`)}`, 'ok');
       flashFinger(ev.id);
       break;
     case 'denied':
@@ -356,7 +433,9 @@ function onBoardEvent(ev) {
       break;
     case 'lockout': addLog('Touch ignored: sensor is locked after failed scans', 'bad'); break;
     case 'nopw':
-      addLog(`Recognised a finger for <strong>${esc(macName(ev.mac))}</strong>, but no password is saved`, 'bad');
+      addLog(ev.computer
+        ? `Recognised a finger for <strong>${esc(computerName(ev.computer))}</strong>, but no password is saved`
+        : 'Recognised a finger that isn\'t assigned to a computer', 'bad');
       break;
     case 'sensor_missing': addLog('The board can\'t see the fingerprint sensor. Check the wiring.', 'bad'); break;
     case 'sensor_ok': addLog('Fingerprint sensor connected', 'ok'); refresh(); break;
@@ -451,20 +530,21 @@ function finishDialog(ok, title, sub = '') {
   if (actions) actions.innerHTML = '<button class="primary" data-close>Done</button>';
 }
 
-// Rename a Mac or a finger.
-function renameDialog({ title, current, placeholder, command }) {
+// A dialog with one text field. `onSave(value)` runs the board command.
+function textDialog({ title, intro = '', label, current = '', placeholder = '', hint, saveLabel = 'Save', onSave }) {
   openDialog(`
     <form class="dlg" method="dialog">
       <h2>${esc(title)}</h2>
+      ${intro ? `<p class="muted small">${intro}</p>` : ''}
       <div class="field">
-        <label for="nameInput">Name</label>
+        <label for="nameInput">${esc(label)}</label>
         <input id="nameInput" maxlength="24" value="${esc(current)}" placeholder="${esc(placeholder)}" autocomplete="off">
-        <span class="hint">Up to 24 plain characters. Leave empty to clear.</span>
+        <span class="hint">${esc(hint ?? 'Up to 24 plain characters.')}</span>
       </div>
       <div class="error" id="err"></div>
       <div class="actions">
         <button type="button" class="ghost" data-close>Cancel</button>
-        <button type="submit" class="primary">Save</button>
+        <button type="submit" class="primary">${esc(saveLabel)}</button>
       </div>
     </form>`);
   const input = $('#nameInput', dlg);
@@ -472,23 +552,89 @@ function renameDialog({ title, current, placeholder, command }) {
   input.addEventListener('input', () => { $('#err', dlg).textContent = ''; });
   $('form', dlg).addEventListener('submit', async (e) => {
     e.preventDefault();
-    const name = input.value.trim();
-    if (!PLAIN.test(name)) { $('#err', dlg).textContent = 'Use plain letters, numbers and punctuation only.'; return; }
+    const value = input.value.trim();
+    if (!PLAIN.test(value)) { $('#err', dlg).textContent = 'Use plain letters, numbers and punctuation only.'; return; }
     try {
-      await dev.send(`${command} ${name}`.trim());
-      closeDialog();
-      await refresh();
+      await onSave(value);
     } catch (err) {
       $('#err', dlg).textContent = err.message;
     }
   });
 }
 
-function setPasswordDialog(mac) {
+function addComputerDialog() {
+  textDialog({
+    title: 'Add a computer',
+    intro: 'Add one for each computer on your KVM switch. You\'ll set its password and add fingers next.',
+    label: 'Name',
+    placeholder: `e.g. ${computers().length ? 'Home MacBook' : 'Work MacBook'}`,
+    hint: 'Up to 24 plain characters. You can change it later.',
+    saveLabel: 'Add computer',
+    onSave: async (name) => {
+      const r = await dev.send(`add ${name}`.trim());
+      closeDialog();
+      await refresh();
+      toast(`Added ${computerName(r.last.computer)}`);
+    },
+  });
+}
+
+function removeComputerDialog(n) {
+  const c = computer(n);
+  if (!c) return;
+  const fingers = state.info.fingers.filter((f) => f.computer === n);
+  openDialog(`
+    <div class="dlg">
+      <h2>Remove ${esc(c.name)}?</h2>
+      <p class="muted">${[
+        c.pw ? 'Its saved password will be deleted.' : '',
+        fingers.length
+          ? `${fingers.length === 1 ? 'This finger is' : 'These fingers are'} removed too: ${fingers.map((f) => esc(fingerLabel(f))).join(', ')}. To keep one, move it to another computer first.`
+          : '',
+      ].filter(Boolean).join(' ') || 'It has no password or fingers yet.'}</p>
+      <div class="actions">
+        <button class="ghost" data-close>Cancel</button>
+        <button class="danger" id="go">Remove computer</button>
+      </div>
+    </div>`);
+  $('#go', dlg).addEventListener('click', () => runWithSensor(`remove ${n}`, 'Removing…', `${c.name} removed`));
+}
+
+function assignDialog(id) {
+  const f = state.info.fingers.find((x) => x.id === id);
+  if (!f) return;
+  const options = computers().filter((c) => c.n !== f.computer);
+  if (!options.length) { toast('Add another computer first.'); return; }
+  openDialog(`
+    <form class="dlg" method="dialog">
+      <h2>Move ${esc(fingerLabel(f))}</h2>
+      <p class="muted small">Choose which computer this finger should unlock. You don't need to scan it again.</p>
+      <div class="choices">
+        ${options.map((c, i) => `
+          <label class="choice">
+            <input type="radio" name="target" value="${c.n}" ${i === 0 ? 'checked' : ''}>
+            <span class="mac-icon sm" data-icon="laptop"></span>
+            <span>${esc(c.name)}</span>
+          </label>`).join('')}
+      </div>
+      <div class="error" id="err"></div>
+      <div class="actions">
+        <button type="button" class="ghost" data-close>Cancel</button>
+        <button type="submit" class="primary">Move</button>
+      </div>
+    </form>`);
+  $('form', dlg).addEventListener('submit', (e) => {
+    e.preventDefault();
+    const target = Number(new FormData(e.target).get('target'));
+    runWithSensor(`assign ${id} ${target}`, 'Moving…', `${fingerLabel(f)} now unlocks ${computerName(target)}`);
+  });
+}
+
+function setPasswordDialog(n) {
   openDialog(`
     <form class="dlg" method="dialog" autocomplete="off">
-      <h2>Password for ${esc(macName(mac))}</h2>
-      <p class="muted small">This is the login password the board types when a finger for this Mac matches. It goes straight to the board and isn't kept in this page.</p>
+      <h2>Password for ${esc(computerName(n))}</h2>
+      <p class="muted small">This is the login password the board types when one of this computer's fingers matches. It goes straight to the board and isn't kept in this page.</p>
       <div class="field">
         <label for="pw1">Password</label>
         <input id="pw1" type="password" maxlength="64" autocomplete="new-password">
@@ -529,7 +675,7 @@ function setPasswordDialog(mac) {
     dialogBusy = true;
     let secret = a;
     try {
-      await dev.send(`setpw ${mac}`, {
+      await dev.send(`setpw ${n}`, {
         onEvent: (ev) => {
           authHandler(ev);
           if (ev.event === 'password' && secret !== null) {
@@ -539,7 +685,7 @@ function setPasswordDialog(mac) {
           }
         },
       });
-      finishDialog(true, 'Password saved', `${macName(mac)} will unlock with its fingers.`);
+      finishDialog(true, 'Password saved', `${computerName(n)} will unlock with its fingers.`);
     } catch (ex) {
       finishDialog(false, 'Password not saved', ex.message);
     } finally {
@@ -549,35 +695,21 @@ function setPasswordDialog(mac) {
   });
 }
 
-function enrollDialog(mac) {
-  openDialog(`
-    <form class="dlg" method="dialog">
-      <h2>Add a finger for ${esc(macName(mac))}</h2>
-      <p class="muted small">Use a different finger for each Mac. For example, your index finger for one and your middle finger for the other.</p>
-      <div class="field">
-        <label for="nameInput">Which finger? (optional)</label>
-        <input id="nameInput" maxlength="24" placeholder="e.g. Right index" autocomplete="off">
-      </div>
-      <div class="error" id="err"></div>
-      <div class="actions">
-        <button type="button" class="ghost" data-close>Cancel</button>
-        <button type="submit" class="primary">Start</button>
-      </div>
-    </form>`);
-  const input = $('#nameInput', dlg);
-  input.focus();
-  $('form', dlg).addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const name = input.value.trim();
-    if (!PLAIN.test(name)) { $('#err', dlg).textContent = 'Use plain letters, numbers and punctuation only.'; return; }
-    runEnroll(mac, name);
+function enrollDialog(n) {
+  textDialog({
+    title: `Add a finger for ${computerName(n)}`,
+    intro: 'Use a different finger for each computer. For example, your index finger for one and your middle finger for another.',
+    label: 'Which finger? (optional)',
+    placeholder: 'e.g. Right index',
+    saveLabel: 'Start',
+    onSave: async (name) => runEnroll(n, name),
   });
 }
 
-async function runEnroll(mac, name) {
+async function runEnroll(n, name) {
   openDialog(`
     <div class="dlg center">
-      <h2>Add a finger for ${esc(macName(mac))}</h2>
+      <h2>Add a finger for ${esc(computerName(n))}</h2>
       ${sensorHtml('idle')}
       <div class="progress"><span></span><span></span><span></span><span></span></div>
       <div class="status-line">Getting ready…</div>
@@ -586,10 +718,10 @@ async function runEnroll(mac, name) {
     </div>`);
   dialogBusy = true;
   const bars = [...dlg.querySelectorAll('.progress span')];
-  const progress = (n) => bars.forEach((b, i) => { b.className = i < n ? 'done' : i === n ? 'on' : ''; });
+  const progress = (k) => bars.forEach((b, i) => { b.className = i < k ? 'done' : i === k ? 'on' : ''; });
   progress(0);
   try {
-    const r = await dev.send(`enroll ${mac} ${name}`.trim(), {
+    const r = await dev.send(`enroll ${n} ${name}`.trim(), {
       onEvent: (ev) => {
         authHandler(ev);
         if (ev.event === 'place' && ev.step === 1) {
@@ -605,14 +737,14 @@ async function runEnroll(mac, name) {
       },
     });
     progress(4);
-    finishDialog(true, 'Finger added', `It will unlock ${macName(mac)}.`);
+    finishDialog(true, 'Finger added', `It will unlock ${computerName(n)}.`);
     await refresh();
     flashFinger(r.last.id);
   } catch (ex) {
     finishDialog(false, 'Finger not added', ex.message);
     const actions = $('.actions', dlg);
     actions.innerHTML = '<button class="ghost" data-close>Close</button><button class="primary" id="retry">Try again</button>';
-    $('#retry', dlg).addEventListener('click', () => runEnroll(mac, name));
+    $('#retry', dlg).addEventListener('click', () => runEnroll(n, name));
     await refresh();
   }
 }
@@ -623,7 +755,7 @@ function deleteDialog(id) {
   openDialog(`
     <div class="dlg">
       <h2>Remove ${esc(fingerLabel(f))}?</h2>
-      <p class="muted">It will no longer unlock ${esc(macName(f.mac))}. You can add it again later.</p>
+      <p class="muted">It will no longer unlock ${esc(computerName(f.computer))}. You can add it again later.</p>
       <div class="actions">
         <button class="ghost" data-close>Cancel</button>
         <button class="danger" id="go">Remove</button>
@@ -636,7 +768,7 @@ function wipeDialog() {
   openDialog(`
     <form class="dlg" method="dialog">
       <h2>Erase the board?</h2>
-      <p class="muted">This removes every finger, every name and both passwords. It can't be undone.</p>
+      <p class="muted">This removes every computer, finger, name and password. It can't be undone.</p>
       <div class="field">
         <label for="confirmInput">Type <strong>erase</strong> to confirm</label>
         <input id="confirmInput" autocomplete="off">
@@ -680,14 +812,15 @@ async function testDialog() {
       <h2>Test a finger</h2>
       ${sensorHtml('reading')}
       <div class="status-line">Touch the sensor</div>
-      <p class="status-sub muted small">This only checks which Mac a finger unlocks. Nothing is typed.</p>
+      <p class="status-sub muted small">This only checks which computer a finger unlocks. Nothing is typed.</p>
       <div class="actions"></div>
     </div>`);
   dialogBusy = true;
   try {
     const r = await dev.send('test');
-    const { id, mac, name } = r.last;
-    finishDialog(true, name || `Finger #${id}`, `Unlocks ${macName(mac)}`);
+    const { id, name } = r.last;
+    finishDialog(true, name || `Finger #${id}`,
+      computer(r.last.computer) ? `Unlocks ${computerName(r.last.computer)}` : 'Not assigned to a computer yet');
     flashFinger(id);
   } catch (ex) {
     finishDialog(false, 'Not recognised', ex.message === 'No match.' ? 'That finger isn\'t enrolled.' : ex.message);
@@ -697,20 +830,30 @@ async function testDialog() {
 // ---------- wiring up ----------
 
 $('#macs').addEventListener('click', (e) => {
-  const b = e.target.closest('button[data-act]');
+  const b = e.target.closest('[data-act]');
   if (!b || !state.info) return;
-  const mac = Number(b.dataset.mac);
+  const n = Number(b.dataset.computer);
   const id = Number(b.dataset.id);
   switch (b.dataset.act) {
-    case 'enroll': enrollDialog(mac); break;
-    case 'setpw': setPasswordDialog(mac); break;
-    case 'delete': deleteDialog(id); break;
-    case 'rename-mac':
-      renameDialog({ title: 'Rename this Mac', current: macName(mac), placeholder: `Mac ${mac}`, command: `macname ${mac}` });
+    case 'add-computer': addComputerDialog(); break;
+    case 'remove-computer': removeComputerDialog(n); break;
+    case 'rename-computer':
+      textDialog({
+        title: 'Rename this computer', label: 'Name', current: computerName(n), placeholder: `Computer ${n}`,
+        onSave: async (name) => { await dev.send(`rename ${n} ${name}`.trim()); closeDialog(); await refresh(); },
+      });
       break;
+    case 'enroll': enrollDialog(n); break;
+    case 'setpw': setPasswordDialog(n); break;
+    case 'assign': assignDialog(id); break;
+    case 'delete': deleteDialog(id); break;
     case 'rename': {
       const f = state.info.fingers.find((x) => x.id === id);
-      renameDialog({ title: `Rename finger #${id}`, current: f?.name || '', placeholder: 'e.g. Right index', command: `name ${id}` });
+      textDialog({
+        title: `Rename finger #${id}`, label: 'Name', current: f?.name || '', placeholder: 'e.g. Right index',
+        hint: 'Up to 24 plain characters. Leave empty to clear.',
+        onSave: async (name) => { await dev.send(`name ${id} ${name}`.trim()); closeDialog(); await refresh(); },
+      });
       break;
     }
     default: break;
@@ -740,7 +883,7 @@ async function init() {
   }
   render();
   // Reconnect on its own to a board this page was allowed to use before,
-  // including when the KVM switch brings it back to this Mac.
+  // including when the KVM switch brings it back to this computer.
   navigator.serial.addEventListener('connect', (e) => {
     if (e.target?.getInfo?.().usbVendorId === ESPRESSIF_VID) setTimeout(() => connect(e.target), 800);
   });

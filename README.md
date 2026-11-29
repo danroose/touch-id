@@ -1,13 +1,14 @@
 # touch-id
 
-A fingerprint unlock button for two Macs that share one keyboard through a KVM switch.
+A fingerprint unlock button for computers that share one keyboard through a KVM switch.
 
 Apple's Touch ID keyboards are paired to one Mac, so they don't work across a KVM switch. This project uses a fingerprint sensor and an ESP32-S3 that shows up as an ordinary USB keyboard instead:
 
-- Touch the sensor with a finger enrolled for **Mac 1** and it types Mac 1's password and presses Return.
-- Touch it with a finger enrolled for **Mac 2** and it types Mac 2's password.
+- Add each computer on your switch (one or several, up to 8), each with its own login password.
+- Enrol fingers and assign each one to a computer. For example, your index finger for the work MacBook and your middle finger for the home one.
+- Touch the sensor and the board types that finger's computer's password and presses Return.
 
-Because it's a USB device, the KVM switch moves it to whichever Mac is selected, along with the monitors, keyboard and mouse. It's built into a 3D-printed housing that clips onto a Logitech MX Keys.
+Because it's a USB device, the KVM switch moves it to whichever computer is selected, along with the monitors, keyboard and mouse. The board can't tell which computer it's plugged into, so the finger you use picks the password. It's built into a 3D-printed housing that clips onto a Logitech MX Keys.
 
 ## Hardware
 
@@ -18,7 +19,7 @@ Because it's a USB device, the KVM switch moves it to whichever Mac is selected,
 | Housing | MX Keys Touch ID housing, modified to a 25 mm sensor hole and shortened to fit the print bed (STL/3MF kept locally in `~/3D/Touch Id`) |
 | Cable | USB-C to USB-A or USB-C, plugged into a normal USB port on the KVM switch |
 
-Desk setup: Kensington dock (monitors) → Cable Matters KVM switch → two MacBooks. The fingerprint board plugs into the KVM switch.
+My desk: Kensington dock (monitors) → Cable Matters KVM switch → two MacBooks. The fingerprint board plugs into the KVM switch.
 
 | | |
 |---|---|
@@ -56,12 +57,13 @@ If the upload can't find the board, hold **BOOT**, tap **RST**, release **BOOT**
 
 ## Manager app
 
-[`app/`](app) is a small web page for managing fingers and passwords. It talks to the board over USB using Chrome's Web Serial, so there's nothing to install. It lets you:
+[`app/`](app) is a small web page for managing computers, fingers and passwords. It talks to the board over USB using Chrome's Web Serial, so there's nothing to install. It lets you:
 
-- name each Mac and each finger
-- add and remove fingers, with step-by-step prompts that match the sensor's LED ring
-- set or change each Mac's password (typed twice, sent straight to the board, never stored in the page)
-- test which Mac a finger unlocks
+- add, rename and remove computers (up to 8)
+- add, name and remove fingers, with step-by-step prompts that match the sensor's LED ring
+- move a finger to a different computer without scanning it again
+- set or change each computer's password (typed twice, sent straight to the board, never stored in the page)
+- test which computer a finger unlocks
 - watch unlock attempts while the page is open
 - erase the board
 
@@ -71,7 +73,7 @@ Run it locally and open it in **Chrome or Edge** (Safari doesn't support Web Ser
 python3 -m http.server 8765 --bind 127.0.0.1 -d app
 ```
 
-Then open <http://localhost:8765>, click **Connect** and choose *Fingerprint Unlock*. Chrome remembers the board, and the page reconnects when the KVM switch brings the board back to this Mac. To try it without hardware, open <http://localhost:8765/?demo>.
+Then open <http://localhost:8765>, click **Connect** and choose *Fingerprint Unlock*. Chrome remembers the board, and the page reconnects when the KVM switch brings the board back to this computer. To try it without hardware, open <http://localhost:8765/?demo>.
 
 The page sends the same commands as the serial console, prefixed with `@`, and the board answers in JSON lines (see the top of `firmware/src/main.cpp`).
 
@@ -90,17 +92,19 @@ You can also do the setup from a terminal instead of the app.
 2. Type these commands. Each `setpw` asks for the password twice, without showing it. Each `enroll` asks you to place the finger twice.
 
    ```text
-   setpw 1      password for Mac 1
-   setpw 2      password for Mac 2
-   enroll 1     e.g. right index finger  -> Mac 1
-   enroll 2     e.g. right middle finger -> Mac 2
-   test         check which Mac each finger maps to
+   add Work MacBook          -> computer 1
+   add Home MacBook          -> computer 2
+   setpw 1                   password for computer 1
+   setpw 2                   password for computer 2
+   enroll 1 Right index      a finger that unlocks computer 1
+   enroll 2 Right middle     a finger that unlocks computer 2
+   test                      check which computer a finger unlocks
    status
    ```
 
-   Add a name with `enroll 1 Right index`, `name 5 Left thumb` or `macname 1 Work MacBook`. Enrol more fingers with `enroll 1` / `enroll 2`, for example the same finger on your other hand.
+   Other commands: `rename C name`, `remove C`, `name N text`, `assign N C` (move finger #N to computer C), `delete N`, `wipe`. Type `help` for the list.
 
-   Once the first finger is enrolled, `setpw`, `enroll`, `delete` and `wipe` ask for an enrolled finger first. That stops anyone from plugging in a terminal and adding their own finger. One confirming touch covers further changes for 2 minutes.
+   Once the first finger is enrolled, changing passwords and fingers (`setpw`, `enroll`, `assign`, `delete`, `remove`, `wipe`) asks for an enrolled finger first. That stops anyone from plugging in a terminal and adding their own finger. One confirming touch covers further changes for 2 minutes.
 
 3. Plug the board into a USB port on the KVM switch.
 
@@ -111,23 +115,22 @@ If touches aren't detected, run `wake` and touch the sensor. If the pin goes LOW
 | Ring | Meaning |
 |---|---|
 | Solid purple | Reading your finger |
-| 1 blue blink | Matched a Mac 1 finger, typing Mac 1's password |
-| 2 blue blinks | Matched a Mac 2 finger, typing Mac 2's password |
+| Blue blinks | Matched: the number of blinks is the computer number, then it types that computer's password |
 | 3 red blinks | No match |
-| 5 red blinks | Matched, but that Mac's password isn't set yet |
+| 5 red blinks | Matched, but that finger's computer has no password yet |
 | 2 red blinks | Locked out for 30 s after 5 failed scans |
 
 ## How an unlock works
 
 1. The WAKEUP line goes high when a finger touches the sensor.
 2. The sensor captures the print and searches its own template store.
-3. The finger's ID decides which Mac it belongs to: the lower half of the sensor's slots is Mac 1, the upper half is Mac 2.
-4. The ESP32 wakes the Mac from USB sleep if it needs to, taps Shift to bring up the lock screen, waits 1.2 s, then types the password and presses Return.
+3. The board looks up which computer that finger is assigned to (stored in the ESP32's flash with the computer's name and password).
+4. The ESP32 wakes the computer from USB sleep if it needs to, taps Shift to bring up the lock screen, waits 1.2 s, then types the password and presses Return.
 
 ## Security notes
 
 - **Passwords are stored in the ESP32's flash without encryption.** Anyone who has the board can read them with `esptool`. Turning on ESP32 flash encryption would fix this, but it's a one-way eFuse change. It hasn't been done yet.
-- **Only touch the sensor at the lock screen.** The board can't tell whether a Mac is locked. If you touch it while a Mac is unlocked, it types the password into whichever app is focused.
+- **Only touch the sensor at the lock screen.** The board can't tell whether a computer is locked. If you touch it while a computer is unlocked, it types the password into whichever app is focused.
 - Fingerprint templates stay inside the sensor. The ESP32 only receives a match ID.
-- A finger used on the wrong Mac just types the wrong password, which counts as one failed login.
+- A finger used on the wrong computer just types the wrong password, which counts as one failed login.
 - Passwords must be standard US-keyboard characters, because the board types them as a US keyboard.

@@ -236,3 +236,25 @@ dialog::backdrop { background: rgb(0 0 0 / 0.35); }
   opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s;
 }
 #toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+/* ---------- add-computer card ---------- */
+.add-card {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+  min-height: 220px; text-align: center;
+  border: 1.5px dashed var(--line); background: transparent; color: var(--text);
+  font-weight: 400; cursor: pointer;
+}
+.add-card:hover:not(:disabled) { border-color: var(--accent); background: var(--accent-soft); }
+.add-card.full { cursor: default; }
+.add-icon { width: 34px; height: 34px; color: var(--accent); }
+.add-title { font-size: 16px; font-weight: 600; }
+.add-card .small { max-width: 240px; }
+
+/* ---------- move-finger choices ---------- */
+.choices { display: flex; flex-direction: column; gap: 8px; }
+.choice {
+  display: flex; align-items: center; gap: 10px;
+  padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; cursor: pointer;
+}
+.choice:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+.mac-icon.sm { width: 22px; height: 22px; }
