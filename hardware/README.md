@@ -6,7 +6,7 @@ A housing that sits under a Logitech MX Keys S and holds the fingerprint sensor 
 
 | File | Part | Size (mm) |
 |---|---|---|
-| [`print/main_housing.3mf`](print/main_housing.3mf) / [`.stl`](print/main_housing.stl) | Main housing: 25 mm sensor hole and a built-in cradle that the ESP32 board snaps into | 248.9 × 57.7 × 17.9 |
+| [`print/main_housing.3mf`](print/main_housing.3mf) / [`.stl`](print/main_housing.stl) | Main housing: 25 mm sensor hole and a built-in cradle that the ESP32 board snaps into | 248.9 × 57.7 × 20.9 |
 | [`print/housing_cover.3mf`](print/housing_cover.3mf) / [`.stl`](print/housing_cover.stl) | Bottom cover, shortened to match, with pads that clamp the ESP32 board | 248.9 × 57.8 × 9.8 |
 | [`source/touch-id-housing.blend`](source/touch-id-housing.blend) | Blender file with the two parts above, assembled in place | |
 
@@ -21,6 +21,7 @@ Two parts from the original design aren't needed:
 **Sensor end**
 - **Sensor hole** widened to **25.0 mm**, for a 23.8 mm sensor with a little clearance. Tested: the sensor fits.
 - **Sensor end of the housing** enlarged by 12.5 mm so the bigger hole fits. The curve where the keyboard sits is unchanged.
+- **Sensor box 3 mm deeper:** the plate with the sensor hole is moved 3 mm outwards, and the box's walls are 3 mm taller. The sensor now sits 3 mm further from the cover, so its back no longer sticks out past the bottom. The cover and the rest of the housing are unchanged.
 
 **Length**
 - **Long section** shortened by 12.5 mm so the housing still prints flat on a 250 × 210 mm bed. The total length is back to 248.9 mm.

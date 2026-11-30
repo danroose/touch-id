@@ -11,7 +11,7 @@ They are adapted from:
   Licensed under CC BY-NC-SA 4.0
 
 Changes: sensor hole widened to 25 mm for a 23.8 mm round R503-style
-fingerprint sensor, sensor end of the housing enlarged, long section
+fingerprint sensor, sensor end of the housing enlarged and made 3 mm deeper, long section
 shortened, cover adjusted to match, and the Lightning connector holder
 replaced by a built-in snap-in cradle for an ESP32-S3 Super Mini with a
 wider USB-C opening, plus clamp pads on the cover. See hardware/README.md.
