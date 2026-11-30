@@ -32,8 +32,8 @@ Two parts from the original design aren't needed:
 - **Pocket** for the 18 × 24 × 1.15 mm board, which lies flat on the floor, centred on the USB-C opening.
 - **USB-C opening** widened from 9.0 × 2.5 mm to **9.8 × 3.95 mm**, keeping the rounded USB-C shape. The board's USB-C port (8.94 × 3.26 mm, sticking out 1.5 mm) sits inside the opening, flush with the outside of the wall, so a cable plugs in fully. This leaves at least 0.25 mm of clearance all round the port.
 - **Guide rails** 1 mm tall along both long edges of the board, lower than the board's top so the sensor wires can pass over them.
-- **Snap catches:** the middle 18.5 mm of each rail is a thin (0.9 mm) spring beam over a slot in the floor, so it can bend outwards. Halfway along, each rail has a small hook, 1.5 mm long, with a sloped top that overhangs the board's edge by 0.45 mm. Pressing the board down pushes the rails apart, and they spring back over the board's top edge with a click. The hooks sit beside the 5th hole on each side (GPIO 3 and 12), which have no wires.
-- **Back stop** behind the board, so pushing a cable in doesn't shove the board backwards. It was moved 0.9 mm forward after a test print left a 1 mm gap, so the board now rests against it.
+- **Snap catches:** each rail is a solid 1.2 mm wall (three perimeters), tied into the front wall at one end and joined to the back stop by a block at the other. The middle 18 mm spans a shallow slot in the floor, so it can bow outwards 0.3 mm. A **6 mm long** hook sits in the middle of each rail, with a sloped top and a flat underside that overhangs the board's edge by 0.3 mm. Pressing the board down pushes the rails apart until the hooks click over its top edge. The flat underside means lifting the board doesn't push the rails apart, so the hooks hold until you pry them open. The hooks are a bit lower than the wires, so on the left the brown and blue wires lie just above the hook.
+- **Back stop** behind the board, so pushing a cable in doesn't shove the board backwards. It was moved 0.9 mm forward after a test print left a 1 mm gap; on the next print the board rested against it.
 - **Solder relief:** two 0.6 mm deep channels under the board's pin rows, so the solder joints on the back don't lift the board.
 
 **Clamp pads on the cover.** Closing the cover holds the board down:
@@ -50,7 +50,7 @@ Two parts from the original design aren't needed:
 | Sideways | The guide rails, plus the opening that surrounds the port |
 | Up | The two snap catches on the rails, then the three cover pads once the cover is on, plus the opening around the port |
 
-Checked in Blender against a model of the board: nothing collides with the housing, the hooks clear the board's top by 0.1 mm, and the only contact with the cover is the intended 0.1 mm at the three clamp pads. The back stop is positioned from the measured gap on the first print, so it's 0.16 mm tighter than the nominal 24 mm board in the model.
+Checked in Blender against a model of the board: nothing collides with the housing, the hooks clear the board's top by 0.1 mm, and the only contact with the cover is the intended 0.1 mm at the three clamp pads. The back stop is positioned from the gap measured on the first print, and the second print confirmed the fit.
 
 ## Printing
 
@@ -79,8 +79,7 @@ The main housing is 248.9 mm long, so it only just fits flat on a 250 × 210 mm 
 - **Thin floor under the solder channels:** about 0.4 mm (two layers). It's inside the housing and not load-bearing, but don't press hard on the board there.
 - **Thin floor around the sensor hole:** about 0.3 mm, left over from the original Apple module's recess. That's fine for a sensor that's simply pushed in, but too thin to clamp with the sensor's nut.
 - **Tight fit around the USB-C port:** at least 0.25 mm all round. If your printer prints holes small, scale the opening up slightly in the slicer, or clean it up with a file.
-- **Snap catches are printed thin:** each spring rail is two 0.45 mm perimeters wide and bridges a slot, so print with a 0.4 mm nozzle and don't force the board in sideways. If a catch is too stiff, sand the slope of its hook. If the board is loose, a drop of hot glue on the back stop still works.
-- **Back stop fit:** it's set 0.1 mm short of where the first print's board ended. If the board won't drop in, file the stop's front face a little.
+- **Snap catches:** the middle of each rail bridges an 18 mm slot. Bridging works without supports, but print with a 0.4 mm nozzle and don't force the board in sideways. If the click is too stiff, sand the slope of the hooks. The first version (0.9 mm rails, 1.5 mm hooks, short anchors) broke off, which is why the rails are thicker and tied in at both ends.
 - **Unused screw holes:** the two small holes near the sensor are left over from the holder this build doesn't use.
 
 ## Licence
