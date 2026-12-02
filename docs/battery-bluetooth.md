@@ -36,7 +36,8 @@ The battery build expects the extra parts below. Without the MOSFET, GPIO 13 doe
 
 | Part | Connection | Notes |
 |---|---|---|
-| 1-cell LiPo, 3.7 V, with a protection board | + to **B+**, − to **B−** (back of the board) | **Guess:** a 300–500 mAh flat pouch (e.g. 503035, about 5 × 30 × 35 mm) |
+| 1-cell LiPo, 3.7 V, with a protection board | Plugs into a JST-PH lead soldered to **B+** and **B−** (back of the board) | 500 mAh flat pouch, 29 × 36 × 4.75 mm (see [Parts to buy](#parts-to-buy)) |
+| 1 A Schottky diode, 1N5817 or SS14 | Anode (no band) to **B+**, cathode (band) to the **5V** pin | Backs up the board's weak battery diode (see [The battery diode](#the-battery-diode)) |
 | P-MOSFET, AO3401A (SOT-23) | S to **3V3**, D to the sensor's **red** wire, G to **GPIO 13** | Switches the scanner, matcher and LED ring |
 | 100 kΩ resistor | gate to source (3V3) | Keeps the sensor off while the board sleeps or boots |
 | 2 × 1 MΩ + 100 nF | B+ → 1 MΩ → **GPIO 9** → 1 MΩ → GND, and 100 nF from GPIO 9 to GND | Battery voltage divider. About 2 µA drain |
@@ -44,6 +45,16 @@ The battery build expects the extra parts below. Without the MOSFET, GPIO 13 doe
 Changes to the existing wiring:
 - **Red and white are no longer joined.** White (3.3VT, the touch detector) stays on 3V3. Red goes through the MOSFET. This is the split the sensor was designed for: see [Why red and white share the 3V3 hole](soldering.md#why-red-and-white-share-the-3v3-hole).
 - **Remove the board's red power LED,** or its resistor. **Guess:** it draws 1–3 mA all the time, more than everything else combined while asleep.
+
+### The battery diode
+
+On the ESP32-S3 Super Mini, the battery reaches the 3.3 V regulator through a single small Schottky diode. One owner reports it's a 200 mA part that burned out after uploading code with both a battery and USB connected. After that, the board ran on USB and still charged the battery, but wouldn't run from the battery: the 3V3 pin read 2.3–2.4 V. ([esp32.com forum thread](https://esp32.com/viewtopic.php?p=149991))
+
+**Inference:** the HW-747 is very likely the same layout. Two precautions:
+- **Add a 1 A Schottky** (1N5817 or SS14) from B+ to the 5V pin, in parallel with the board's diode. The board's diode is too small to replace by hand, because it sits right next to the USB-C connector.
+- **Unplug the battery before flashing.** That's why the battery goes on a JST-PH lead rather than being soldered on.
+
+**Inference:** the Schottky drops about 0.3 V, so the regulator sees about 3.4 V from a 3.7 V cell. That's enough for the ESP32 down to roughly 3.5 V of battery, which is where `power.cpp` already calls the cell nearly empty.
 
 Why these parts:
 - **Charging is already on the board (confirmed).** The B+/B− pads and the "flickering blue = charger finding no battery" light are documented in the README. USB-C charges the battery with nothing extra. **Inference:** I don't know which charger chip the HW-747 uses or its charge current. Check it before picking a cell much smaller than 300 mAh, and only use a cell with its own protection board.
@@ -54,9 +65,32 @@ Why these parts:
 
 Not changed yet. Open questions:
 - **Battery pads on the back:** the board lies flat in its pocket, so wires on B+/B− need a channel in the floor, like the existing solder relief channels.
-- **Where the cell goes.** **Guess:** there's room for a 5 mm pouch in the long section under the keyboard, but I haven't measured the inside of the `.blend`.
+- **Where the cell goes.** **Guess:** there's room for a 29 × 36 × 4.75 mm pouch in the long section under the keyboard, but I haven't measured the inside of the `.blend`.
 - **GPIO 9 and 13 solder joints vs the right rail's hook.** The right rail runs along pins 9–13 with its hook in the middle (see `hardware/README.md`). Check that the new joints don't sit under the hook. If they do, move them to free pins elsewhere and change the pin numbers in `platformio.ini`.
-- **The MOSFET and resistors** need a spot off the board. They could be soldered inline on the red wire under heat shrink.
+- **The JST-PH socket** needs a spot where it can be unplugged before flashing.
+- **The MOSFET, diode and resistors** need a spot off the board. They could be soldered inline on the red wire under heat shrink.
+
+## Parts to buy
+
+Bluetooth needs nothing extra: the ESP32-S3 has Bluetooth LE built in.
+
+| Qty | Part | Spec | Example |
+|---|---|---|---|
+| 1 | LiPo battery | 1 cell, 3.7 V, ~500 mAh, built-in protection circuit, 2-pin JST-PH | [Adafruit #1578](https://www.adafruit.com/product/1578), 29 × 36 × 4.75 mm |
+| 1 | Battery lead | 2-pin JST-PH socket with ~100 mm red/black wires | [Adafruit #261](https://www.adafruit.com/product/261) |
+| 1–2 | Schottky diode | 1 A, 1N5817 (through-hole) or SS14 (SMD) | any |
+| 1–2 | P-MOSFET | AO3401A, SOT-23, Vgs(th) ≤ 1.3 V | [DigiKey AO3401A](https://www.digikey.com/en/products/detail/alpha-omega-semiconductor-inc/AO3401A/1855773) |
+| 1 | SOT-23 adapter board | SOT-23 to DIP or pads, to make the MOSFET easy to solder | any |
+| 1 | Resistor | 100 kΩ, 1/4 W | any |
+| 2 | Resistor | 1 MΩ, 1/4 W | any |
+| 1 | Capacitor | 100 nF ceramic | any |
+| — | Supplies | 28–30 AWG silicone wire, small heat shrink, Kapton tape | |
+| 1 | Optional | USB-C power meter, for measuring sleep and awake current | |
+
+Before ordering:
+- **Check the cell's polarity** with a multimeter before plugging it in. Generic cells sometimes have the JST wires the other way round from Adafruit's.
+- **Charge current is unknown.** I couldn't find which charger chip the HW-747 uses. Read the marking on the small chip near the battery pads. A 500 mAh cell is fine with any charge current up to 500 mA.
+- **The cell hasn't been fitted in the housing yet.** See [Housing](#housing).
 
 ## Firmware
 
@@ -114,6 +148,7 @@ Ways to stretch it:
 6. **Back-powering.** With the sensor off, its LED ring should stay fully dark. A faint glow means the UART pins are feeding it.
 7. **Battery reading** against a multimeter, then adjust `TOUCHID_BATTERY_DIVIDER` if needed.
 8. **Sleep current** with the power LED removed.
+9. **Running from the battery alone** after the first flash, to confirm the board's battery diode (or the added Schottky) is doing its job.
 
 ## Security notes
 
