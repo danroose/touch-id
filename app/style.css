@@ -144,6 +144,11 @@ main { width: 100%; max-width: 1040px; margin: 0 auto; padding: 24px 28px 8px; f
 .pw-row.ok .dot { background: var(--ok); }
 .pw-row.missing { background: var(--warn-soft); color: var(--warn); }
 .pw-row.missing .dot { background: var(--warn); }
+.pw-row + .pw-row { margin-top: 6px; }
+.pw-row.ble { background: var(--accent-soft); color: var(--accent); }
+.pw-row.ble .dot { background: var(--accent); }
+.pw-row.idle { background: transparent; color: var(--muted); border: 1px dashed var(--line); }
+.pw-row.idle .dot { background: var(--muted); }
 
 .fingers { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
 .fingers li {

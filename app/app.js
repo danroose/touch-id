@@ -100,8 +100,8 @@ class DemoTransport {
     this.capacity = 200;
     this.max = 8;
     this.computers = [
-      { n: 1, name: 'Work MacBook', pw: true },
-      { n: 2, name: 'Home MacBook', pw: false },
+      { n: 1, name: 'Work MacBook', pw: true, ble: 2 },
+      { n: 2, name: 'Home MacBook', pw: false, ble: 0 },
     ];
     this.fingers = [
       { id: 1, computer: 1, name: 'Right index' },
@@ -112,7 +112,7 @@ class DemoTransport {
     this.awaitingPw = 0;
   }
   async open() {
-    setTimeout(() => this.send({ event: 'unlock', id: 1, computer: 1, name: 'Right index' }), 1500);
+    setTimeout(() => this.send({ event: 'unlock', id: 1, computer: 1, name: 'Right index', via: 'bluetooth' }), 1500);
   }
   async close() { this.onClose(); }
   send(obj) { this.onLine(JSON.stringify(obj)); }
@@ -148,16 +148,27 @@ class DemoTransport {
     const noComp = () => this.play([[80, err('No such computer.')]]);
 
     switch (cmd) {
-      case 'hello': this.play([[80, ok({ fw: 'touch-id 3 (demo)', sensor: true })]]); break;
+      case 'hello': this.play([[80, ok({ fw: 'touch-id 4 (demo)', sensor: true, bleBuilt: true })]]); break;
       case 'info':
         this.play([[250, { event: 'info', capacity: this.capacity, count: this.fingers.length, max: this.max,
-          locked: false, computers: this.computers, fingers: this.fingers }], [10, ok()]]);
+          locked: false, bleBuilt: true, usb: true, battery: 76, mv: 3960, sensorPower: true, sleep: true,
+          computers: this.computers, fingers: this.fingers }], [10, ok()]]);
+        break;
+      case 'pair':
+        if (!this.comp(n)) { noComp(); break; }
+        this.play([...this.authSteps(), [200, { event: 'pairing', computer: n, seconds: 60 }], [4000, ok({ computer: n })]]);
+        setTimeout(() => { this.comp(n).ble = 2; }, 4000);
+        break;
+      case 'unpair':
+        if (!this.comp(n)) { noComp(); break; }
+        this.comp(n).ble = 0;
+        this.play([...this.authSteps(), [300, ok({ computer: n })]]);
         break;
       case 'add': {
         let c = 1;
         while (this.comp(c)) c++;
         if (c > this.max) { this.play([[80, err(`You can have up to ${this.max} computers.`)]]); break; }
-        this.computers.push({ n: c, name: arg || `Computer ${c}`, pw: false });
+        this.computers.push({ n: c, name: arg || `Computer ${c}`, pw: false, ble: 0 });
         this.computers.sort((x, y) => x.n - y.n);
         this.play([[150, ok({ computer: c })]]);
         break;
@@ -325,6 +336,24 @@ function fingerRow(f) {
     </li>`;
 }
 
+// Bluetooth link for one computer: 0 = not paired, 1 = paired, 2 = connected.
+function bleRow(c) {
+  const [cls, text] = [
+    ['idle', 'Bluetooth: not paired. It unlocks over USB when the KVM switch selects it.'],
+    ['ok', 'Bluetooth: paired, not connected right now'],
+    ['ble', 'Bluetooth: connected'],
+  ][c.ble ?? 0];
+  const btn = c.ble
+    ? `<button class="ghost sm" data-act="unpair" data-computer="${c.n}">Unpair</button>`
+    : `<button class="sm" data-act="pair" data-computer="${c.n}">Pair</button>`;
+  return `<div class="pw-row ${cls}"><span class="dot"></span><span class="text">${text}</span>${btn}</div>`;
+}
+
+function batteryText(info) {
+  if (!info.bleBuilt || info.battery == null || info.battery < 0) return '';
+  return ` · battery about <strong>${info.battery}%</strong>${info.usb ? ' (on USB)' : ''}`;
+}
+
 function render() {
   const pill = $('#connState');
   pill.className = `pill ${state.connected ? 'on' : state.connecting ? 'busy' : 'off'}`;
@@ -346,6 +375,7 @@ function render() {
   $('#summary').innerHTML = comps.length
     ? `<strong>${plural(comps.length, 'computer')}</strong> · <strong>${plural(info.count, 'finger')}</strong> · `
       + `<strong>${setCount} of ${comps.length}</strong> password${comps.length === 1 ? '' : 's'} saved`
+      + batteryText(info)
       + (info.locked ? ' · <span class="muted">sensor locked for a moment after failed scans</span>' : '')
     : 'No computers yet';
   $('#testBtn').disabled = info.count === 0;
@@ -368,6 +398,7 @@ function render() {
           <span class="text">${c.pw ? 'Password saved' : 'No password saved yet'}</span>
           <button class="sm" data-act="setpw" data-computer="${c.n}">${c.pw ? 'Change' : 'Set password'}</button>
         </div>
+        ${info.bleBuilt ? bleRow(c) : ''}
         <h3>Fingers <span class="count">${fingers.length}</span></h3>
         <ul class="fingers">${rows}</ul>
         <button class="primary wide" data-act="enroll" data-computer="${c.n}">Add a finger</button>
@@ -425,13 +456,17 @@ function flashFinger(id) {
 function onBoardEvent(ev) {
   switch (ev.event) {
     case 'unlock':
-      addLog(`Unlocked <strong>${esc(computerName(ev.computer))}</strong> with ${esc(ev.name || `finger #${ev.id}`)}`, 'ok');
+      addLog(`Unlocked <strong>${esc(computerName(ev.computer))}</strong> with ${esc(ev.name || `finger #${ev.id}`)}`
+        + (ev.via === 'bluetooth' ? ' over Bluetooth' : ''), 'ok');
       flashFinger(ev.id);
       break;
     case 'denied':
       addLog(ev.locked ? 'Finger not recognised. Sensor locked for 30 seconds.' : 'Finger not recognised', 'bad');
       break;
     case 'lockout': addLog('Touch ignored: sensor is locked after failed scans', 'bad'); break;
+    case 'offline':
+      addLog(`Recognised a finger for <strong>${esc(computerName(ev.computer))}</strong>, but couldn't reach it over USB or Bluetooth`, 'bad');
+      break;
     case 'nopw':
       addLog(ev.computer
         ? `Recognised a finger for <strong>${esc(computerName(ev.computer))}</strong>, but no password is saved`
@@ -749,6 +784,62 @@ async function runEnroll(n, name) {
   }
 }
 
+function pairDialog(n) {
+  openDialog(`
+    <div class="dlg">
+      <h2>Pair ${esc(computerName(n))} over Bluetooth</h2>
+      <p class="muted small">Once paired, this computer's fingers unlock it over Bluetooth, even when the KVM switch has another computer selected.</p>
+      <ol class="muted small">
+        <li>Have ${esc(computerName(n))} nearby and unlocked.</li>
+        <li>Click <strong>Start</strong>, then confirm with an enrolled finger if asked.</li>
+        <li>On ${esc(computerName(n))}, open <strong>System Settings › Bluetooth</strong> and click <strong>Connect</strong> next to <em>Fingerprint Unlock</em>.</li>
+      </ol>
+      <div class="actions">
+        <button class="ghost" data-close>Cancel</button>
+        <button class="primary" id="go">Start</button>
+      </div>
+    </div>`);
+  $('#go', dlg).addEventListener('click', async () => {
+    openDialog(`
+      <div class="dlg center">
+        ${sensorHtml('idle')}
+        <div class="status-line">Starting…</div>
+        <p class="status-sub muted small"></p>
+        <div class="actions"></div>
+      </div>`);
+    dialogBusy = true;
+    try {
+      await dev.send(`pair ${n}`, {
+        gap: 70000,
+        onEvent: (ev) => {
+          authHandler(ev);
+          if (ev.event === 'pairing') {
+            setSensor('reading', 'Waiting for the computer…',
+              `On ${computerName(n)}: System Settings › Bluetooth › Connect next to Fingerprint Unlock. You have ${ev.seconds} seconds.`);
+          }
+        },
+      });
+      finishDialog(true, 'Paired', `${computerName(n)} now unlocks over Bluetooth.`);
+    } catch (ex) {
+      finishDialog(false, 'Not paired', ex.message);
+    }
+    await refresh();
+  });
+}
+
+function unpairDialog(n) {
+  openDialog(`
+    <div class="dlg">
+      <h2>Unpair ${esc(computerName(n))}?</h2>
+      <p class="muted">The board forgets this computer's Bluetooth pairing. Its fingers still unlock it over USB through the KVM switch. Also remove <em>Fingerprint Unlock</em> from the computer's Bluetooth settings.</p>
+      <div class="actions">
+        <button class="ghost" data-close>Cancel</button>
+        <button class="danger" id="go">Unpair</button>
+      </div>
+    </div>`);
+  $('#go', dlg).addEventListener('click', () => runWithSensor(`unpair ${n}`, 'Unpairing…', `${computerName(n)} unpaired`));
+}
+
 function deleteDialog(id) {
   const f = state.info.fingers.find((x) => x.id === id);
   if (!f) return;
@@ -845,6 +936,8 @@ $('#macs').addEventListener('click', (e) => {
       break;
     case 'enroll': enrollDialog(n); break;
     case 'setpw': setPasswordDialog(n); break;
+    case 'pair': pairDialog(n); break;
+    case 'unpair': unpairDialog(n); break;
     case 'assign': assignDialog(id); break;
     case 'delete': deleteDialog(id); break;
     case 'rename': {

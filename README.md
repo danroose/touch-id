@@ -12,6 +12,8 @@ Because it's a USB device, the KVM switch moves it to whichever computer is sele
 
 **Status:** working. Built, flashed and used to unlock a MacBook through the KVM switch on 2026-11-29.
 
+**In progress:** an optional battery and Bluetooth build, so each computer can be unlocked directly over Bluetooth whichever one the KVM has selected. Firmware and app are written but not yet tested on hardware. See [Battery and Bluetooth](docs/battery-bluetooth.md).
+
 ## Hardware
 
 | Part | Details |
@@ -138,6 +140,8 @@ You can also do the setup from a terminal instead of the app.
 | 3 red blinks | No match |
 | 5 red blinks | Matched, but that finger's computer has no password yet |
 | 2 red blinks | Locked out for 30 s after 5 failed scans |
+| Breathing blue | Battery build: waiting for a paired computer to reconnect over Bluetooth, or a `pair` window is open |
+| 4 red blinks | Battery build: matched, but that computer isn't reachable over USB or Bluetooth |
 
 **On the ESP32 board**
 
@@ -176,6 +180,7 @@ You can also do the setup from a terminal instead of the app.
 
 ## Ideas for later
 
+- Battery and Bluetooth: in progress, see [docs/battery-bluetooth.md](docs/battery-bluetooth.md).
 - Install and update the firmware from the manager app (Espressif's `esptool-js` over Web Serial), with a readiness check and guided troubleshooting.
 - Turn on ESP32 flash encryption to protect the stored passwords.
 

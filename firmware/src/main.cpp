@@ -7,6 +7,13 @@
 //
 // Hardware: ESP32-S3 Super Mini + R503-style 6-wire fingerprint sensor.
 //
+// Optional (env:supermini-s3-battery, see docs/battery-bluetooth.md):
+//   - Bluetooth: each computer can also pair with the board. A finger's
+//     password then goes straight to its own computer over Bluetooth,
+//     whichever one the KVM switch has selected.
+//   - Battery: the sensor's main module is switched off when idle, and the
+//     board deep-sleeps until the touch detector sees a finger.
+//
 // Setup happens over the USB serial port, two ways:
 //   - a person types commands (`help`), and gets plain-text answers
 //   - the web manager app (app/) sends the same commands prefixed with `@`,
@@ -18,12 +25,16 @@
 //   c<N>p  password of computer N
 //   m<ID>  computer number that finger ID unlocks
 //   f<ID>  name of finger ID
+// Bluetooth bonds are kept by the BLE stack, with the computer each one
+// belongs to in NVS namespace "fpble" (see ble_kbd.cpp).
 
 #include <Arduino.h>
 #include <Preferences.h>
 #include <Adafruit_Fingerprint.h>
 #include "USB.h"
 #include "USBHIDKeyboard.h"
+#include "ble_kbd.h"
+#include "power.h"
 #if __has_include("tusb.h")
 #include "tusb.h"
 #define HAVE_TUSB 1
@@ -46,6 +57,11 @@ constexpr uint32_t AUTH_WINDOW_MS   = 120000; // one confirming touch covers 2 m
 constexpr uint8_t  MAX_COMPUTERS    = 8;
 constexpr size_t   MAX_PW           = 64;
 constexpr size_t   MAX_NAME         = 24;
+// Bluetooth and battery (only used when those are built in)
+constexpr uint32_t BLE_RECONNECT_MS = 6000;   // how long a touch waits for a paired computer to reconnect
+constexpr uint32_t PAIR_WINDOW_MS   = 60000;  // `pair C` accepts a new computer for this long
+constexpr uint32_t SENSOR_IDLE_MS   = 15000;  // on battery, switch the sensor off after this long unused
+constexpr uint32_t SLEEP_IDLE_MS    = 30000;  // on battery, deep-sleep after this long with nothing to do
 
 // R503 LED ring. Only red/blue/purple are used because every R503 variant has them.
 enum : uint8_t { LED_BREATH = 1, LED_FLASH = 2, LED_ON = 3, LED_OFF = 4 };
@@ -58,10 +74,12 @@ Preferences prefs;
 
 bool     sensorOk     = false;
 uint16_t capacity     = 200;
-uint8_t  failCount    = 0;
+RTC_DATA_ATTR uint8_t failCount = 0;  // kept through deep sleep, so sleeping doesn't reset the count
 uint32_t lockoutUntil = 0;
 uint32_t authUntil    = 0;
 uint32_t lastRetry    = 0;
+uint32_t lastActivity = 0;      // last touch or command, for the idle timers
+uint8_t  lastBattPct  = 255;
 String   cmdLine;
 bool     lineIsApp    = false;  // current input line started with '@'
 bool     appMode      = false;  // the app has talked to us since boot
@@ -135,7 +153,7 @@ void forgetFinger(uint16_t id) {
 // ---------- helpers ----------
 
 void led(uint8_t mode, uint8_t color, uint8_t count = 0, uint8_t speed = 80) {
-  if (sensorOk) finger.LEDcontrol(mode, speed, color, count);
+  if (sensorOk && power::sensorIsOn()) finger.LEDcontrol(mode, speed, color, count);
 }
 
 bool lockedOut() {
@@ -159,6 +177,26 @@ bool connectSensor() {
     capacity = finger.capacity;
   }
   return true;
+}
+
+// Switches the sensor's main module off. Its UART pins are released first:
+// an idle-high TX line would otherwise feed the unpowered module.
+void sleepSensor() {
+  if (!power::canSwitchSensor() || !power::sensorIsOn()) return;
+  fpSerial.end();
+  pinMode(PIN_FP_RX, INPUT);
+  pinMode(PIN_FP_TX, INPUT);
+  power::sensorOff();
+}
+
+// Makes sure the sensor is powered and answering. Costs ~0.4 s if it was off.
+bool ensureSensor() {
+  if (power::sensorIsOn() && sensorOk) return true;
+  power::sensorOn();
+  delay(100);  // module start-up
+  sensorOk = connectSensor();
+  if (!sensorOk) sleepSensor();
+  return sensorOk;
 }
 
 bool fingerOn() {
@@ -210,7 +248,30 @@ void forEachFinger(F fn) {
   }
 }
 
-void wakeHost() {
+// Where a password is typed.
+enum Route : uint8_t { ROUTE_NONE, ROUTE_USB, ROUTE_BLE };
+const char* routeName(Route r) { return r == ROUTE_BLE ? "bluetooth" : r == ROUTE_USB ? "usb" : "none"; }
+
+// Bluetooth reaches the finger's own computer, so it wins when that computer
+// is connected. Otherwise USB goes to whichever computer the KVM has selected,
+// as before. A paired computer that's asleep gets a few seconds to reconnect.
+Route chooseRoute(uint8_t c) {
+  if (blekbd::link(c) == blekbd::LINK_CONNECTED) return ROUTE_BLE;
+  if (power::usbHost()) return ROUTE_USB;
+  if (blekbd::link(c) == blekbd::LINK_PAIRED) {
+    led(LED_BREATH, C_BLUE);
+    bool up = blekbd::waitConnected(c, BLE_RECONNECT_MS);
+    return up ? ROUTE_BLE : ROUTE_NONE;
+  }
+  return ROUTE_NONE;
+}
+
+void wakeHost(Route r, uint8_t c) {
+  if (r == ROUTE_BLE) {
+    blekbd::tap(c, blekbd::MOD_LEFT_SHIFT, blekbd::KEY_SHIFT_ONLY);
+    delay(WAKE_DELAY_MS);
+    return;
+  }
 #ifdef HAVE_TUSB
   if (tud_suspended()) {
     tud_remote_wakeup();
@@ -224,13 +285,23 @@ void wakeHost() {
   delay(WAKE_DELAY_MS);
 }
 
-void typeSecret(const char* s) {
+// Returns false if a Bluetooth link dropped part-way.
+bool typeSecret(Route r, uint8_t c, const char* s) {
+  if (r == ROUTE_BLE) {
+    for (; *s; ++s) {
+      if (!blekbd::typeChar(c, *s)) return false;
+      delay(KEY_DELAY_MS);
+    }
+    delay(60);
+    return blekbd::typeChar(c, '\n');
+  }
   for (; *s; ++s) {
     Keyboard.write((uint8_t)*s);
     delay(KEY_DELAY_MS);
   }
   delay(60);
   Keyboard.write(KEY_RETURN);
+  return true;
 }
 
 // Changes need an enrolled finger, so nobody can plug in a terminal and add
@@ -293,12 +364,23 @@ void cmdHelp() {
     "  name N text         name finger #N\n"
     "  assign N C          make finger #N unlock computer C instead\n"
     "  delete N            remove finger #N\n"
+    "Bluetooth (battery build):\n"
+    "  pair C              pair computer C over Bluetooth (60 s window)\n"
+    "  unpair C            forget computer C's Bluetooth pairing\n"
     "Other:\n"
     "  status              computers, fingers and which passwords are set\n"
     "  test                scan a finger and show which computer it unlocks (types nothing)\n"
     "  wipe                remove everything\n"
     "  wake                show the WAKEUP pin level for 10 s (to check polarity)\n"
+    "  power               battery, sensor power, USB and Bluetooth state\n"
     "After the first finger is enrolled, changes to passwords and fingers ask for an enrolled finger.");
+}
+
+// Battery and connection state, as JSON fields for `status` and `power`.
+String powerFields() {
+  return kb("bleBuilt", blekbd::enabled()) + "," + kb("usb", power::usbHost()) + "," +
+         kv("battery", power::batteryPercent()) + "," + kv("mv", power::batteryMv()) + "," +
+         kb("sensorPower", power::sensorIsOn()) + "," + kb("sleep", power::canSleep());
 }
 
 void cmdStatus() {
@@ -308,7 +390,8 @@ void cmdStatus() {
     for (uint8_t c = 1; c <= MAX_COMPUTERS; c++) {
       if (!computerExists(c)) continue;
       if (comps.length()) comps += ',';
-      comps += "{" + kv("n", c) + "," + ks("name", computerName(c)) + "," + kb("pw", hasPw(c)) + "}";
+      comps += "{" + kv("n", c) + "," + ks("name", computerName(c)) + "," + kb("pw", hasPw(c)) + "," +
+               kv("ble", blekbd::link(c)) + "}";
     }
     String fingers;
     forEachFinger([&](uint16_t id) {
@@ -317,7 +400,7 @@ void cmdStatus() {
                  ks("name", fingerName(id)) + "}";
     });
     emit("info", kv("capacity", capacity) + "," + kv("count", count) + "," +
-                 kv("max", MAX_COMPUTERS) + "," + kb("locked", lockedOut()) +
+                 kv("max", MAX_COMPUTERS) + "," + kb("locked", lockedOut()) + "," + powerFields() +
                  ",\"computers\":[" + comps + "],\"fingers\":[" + fingers + "]", "");
     ok();
     return;
@@ -327,7 +410,9 @@ void cmdStatus() {
   for (uint8_t c = 1; c <= MAX_COMPUTERS; c++) {
     if (!computerExists(c)) continue;
     anyComp = true;
-    Serial.printf("Computer %u: %s, password %s\n", c, computerName(c).c_str(), hasPw(c) ? "set" : "NOT set");
+    static const char* LINKS[] = {"", ", Bluetooth paired", ", Bluetooth connected"};
+    Serial.printf("Computer %u: %s, password %s%s\n", c, computerName(c).c_str(), hasPw(c) ? "set" : "NOT set",
+                  blekbd::enabled() ? LINKS[blekbd::link(c)] : "");
   }
   if (!anyComp) Serial.println("No computers yet. Add one with: add Work MacBook");
   forEachFinger([&](uint16_t id) {
@@ -365,6 +450,7 @@ void cmdRemove(long c) {
   });
   prefs.remove(compKey(c, 'p').c_str());
   prefs.remove(compKey(c, 'n').c_str());
+  blekbd::forget(c);
   ok(kv("computer", c) + "," + kv("fingers", removed),
      String("Removed the computer and ") + removed + " finger(s).");
 }
@@ -500,8 +586,47 @@ void cmdWipe() {
   if (!authorize()) return;
   finger.emptyDatabase();
   prefs.clear();
+  blekbd::forgetAll();
   authUntil = 0;
   ok("", "All computers, fingers, names and passwords removed.");
+}
+
+void cmdPair(long c) {
+  if (!blekbd::enabled()) { fail("This firmware was built without Bluetooth. Flash env:supermini-s3-battery."); return; }
+  if (!computerExists(c)) { fail("No such computer. See status."); return; }
+  if (!authorize()) return;
+  blekbd::startPairing(c, PAIR_WINDOW_MS);
+  emit("pairing", kv("computer", c) + "," + kv("seconds", PAIR_WINDOW_MS / 1000),
+       "On " + computerName(c) + ", open System Settings > Bluetooth and click Connect next to "
+       "Fingerprint Unlock (60 s)...");
+  led(LED_BREATH, C_BLUE);
+  int r;
+  while ((r = blekbd::pairingResult()) == 0) { blekbd::poll(); delay(50); }
+  if (r != c) {
+    led(LED_FLASH, C_RED, 3);
+    fail("Nothing paired within 60 seconds.");
+    return;
+  }
+  led(LED_FLASH, C_BLUE, 3);
+  ok(kv("computer", c), "Paired " + computerName(c) + " over Bluetooth.");
+}
+
+void cmdUnpair(long c) {
+  if (!computerExists(c)) { fail("No such computer. See status."); return; }
+  if (blekbd::link(c) == blekbd::LINK_NONE) { fail("That computer isn't paired over Bluetooth."); return; }
+  if (!authorize()) return;
+  blekbd::forget(c);
+  ok(kv("computer", c), "Forgot " + computerName(c) + "'s Bluetooth pairing. Also remove the board from its Bluetooth settings.");
+}
+
+void cmdPower() {
+  if (wantJson()) { emit("power", powerFields() + "," + kv("bleConnected", blekbd::connectedCount()), ""); ok(); return; }
+  if (power::hasBattery()) Serial.printf("Battery: %d mV, about %d%%\n", power::batteryMv(), power::batteryPercent());
+  else Serial.println("Battery: not measured in this build");
+  Serial.printf("USB host: %s\n", power::usbHost() ? "connected" : "none");
+  Serial.printf("Sensor power: %s\n", power::canSwitchSensor() ? (power::sensorIsOn() ? "on (switchable)" : "off") : "always on");
+  Serial.printf("Bluetooth: %s\n", blekbd::enabled() ? (String(blekbd::connectedCount()) + " computer(s) connected").c_str() : "not built in");
+  Serial.printf("Deep sleep when idle on battery: %s\n", power::canSleep() ? "yes" : "no");
 }
 
 void cmdWake() {
@@ -535,9 +660,10 @@ void runCommand(String line, bool fromApp) {
   if (fromApp) appMode = true;
 
   if (cmd == "help") { cmdHelp(); if (fromApp) ok(); }
-  else if (cmd == "hello") ok(ks("fw", "touch-id 3") + "," + kb("sensor", sensorOk), "Hello.");
+  else if (cmd == "hello") ok(ks("fw", "touch-id 4") + "," + kb("sensor", sensorOk) + "," + kb("bleBuilt", blekbd::enabled()), "Hello.");
   else if (cmd == "wake") { cmdWake(); if (fromApp) ok(); }
-  else if (!sensorOk) fail("Sensor not connected. Check the wiring.");
+  else if (cmd == "power") cmdPower();
+  else if (!ensureSensor()) fail("Sensor not connected. Check the wiring.");
   else if (cmd == "status" || cmd == "info") cmdStatus();
   else if (cmd == "add")     cmdAdd(arg);
   else if (cmd == "rename")  cmdRename(n, rest);
@@ -549,11 +675,14 @@ void runCommand(String line, bool fromApp) {
   else if (cmd == "delete")  cmdDelete(n);
   else if (cmd == "test")    cmdTest();
   else if (cmd == "wipe")    cmdWipe();
+  else if (cmd == "pair")    cmdPair(n);
+  else if (cmd == "unpair")  cmdUnpair(n);
   else fail("Unknown command. Type help.");
 
   led(LED_OFF, C_BLUE);
   inCommand = false;
   jsonCmd = false;
+  lastActivity = millis();
 }
 
 void handleSerial() {
@@ -584,12 +713,19 @@ void handleSerial() {
 
 // ---------- unlock ----------
 
-void handleTouch() {
-  if (!fingerOn()) return;
+// `woke`: this boot came from a touch during deep sleep, so the WAKEUP pulse
+// has already happened and the finger is (probably) still on the sensor.
+void handleTouch(bool woke = false) {
+  if (!woke && !fingerOn()) return;
+  lastActivity = millis();
+  if (!ensureSensor()) {
+    emit("sensor_missing", "", "Fingerprint sensor not found.");
+    return;
+  }
 
   // Confirm with the sensor itself, so a noisy or wrongly set WAKEUP line
   // never counts as a failed scan.
-  if (!capture(1, 1500)) return;
+  if (!capture(1, woke ? 3000 : 1500)) return;
 
   if (lockedOut()) {
     led(LED_FLASH, C_RED, 2);
@@ -626,19 +762,62 @@ void handleTouch() {
     return;
   }
 
+  Route r = chooseRoute(c);
+  if (r == ROUTE_NONE) {
+    memset(pw, 0, sizeof pw);
+    emit("offline", kv("id", id) + "," + kv("computer", c),
+         computerName(c) + " isn't reachable: no USB host, and it didn't reconnect over Bluetooth.");
+    led(LED_FLASH, C_RED, 4);
+    waitForLift();
+    return;
+  }
+
   led(LED_FLASH, C_BLUE, c);  // blinks = computer number
-  wakeHost();
-  typeSecret(pw);
+  wakeHost(r, c);
+  bool typed = typeSecret(r, c, pw);
   memset(pw, 0, sizeof pw);
-  emit("unlock", kv("id", id) + "," + kv("computer", c) + "," + ks("name", fingerName(id)),
-       String("Finger #") + id + " matched: typed the " + computerName(c) + " password.");
+  if (!typed) {
+    emit("offline", kv("id", id) + "," + kv("computer", c),
+         "The Bluetooth link to " + computerName(c) + " dropped while typing.");
+    led(LED_FLASH, C_RED, 4);
+    waitForLift();
+    return;
+  }
+  emit("unlock", kv("id", id) + "," + kv("computer", c) + "," + ks("name", fingerName(id)) + "," +
+                 ks("via", routeName(r)),
+       String("Finger #") + id + " matched: typed the " + computerName(c) + " password" +
+       (r == ROUTE_BLE ? " over Bluetooth." : "."));
   waitForLift();
   led(LED_OFF, C_BLUE);
+}
+
+// ---------- battery and sleep ----------
+
+void idleChecks() {
+  uint8_t pct = power::batteryPercent() < 0 ? 255 : (uint8_t)power::batteryPercent();
+  if (pct != lastBattPct && pct != 255) { lastBattPct = pct; blekbd::setBattery(pct); }
+
+  // With a computer attached over USB there's power to spare: keep the
+  // sensor on so touches are as quick as before.
+  if (power::usbHost() || !USE_WAKE_PIN) {
+    if (!power::sensorIsOn() && sensorOk) ensureSensor();
+    return;
+  }
+  uint32_t idle = millis() - lastActivity;
+  if (idle > SENSOR_IDLE_MS) sleepSensor();
+  if (power::canSleep() && idle > SLEEP_IDLE_MS && !lockedOut() && !fingerOn()) {
+    led(LED_OFF, C_BLUE);
+    Serial.flush();
+    power::deepSleep();  // a touch restarts the board from setup()
+  }
 }
 
 // ---------- Arduino ----------
 
 void setup() {
+  power::begin(PIN_FP_WAKE, WAKE_ACTIVE_HIGH);
+  bool woke = power::wokeByTouch();
+
   Serial.begin(115200);
   Serial.setTxTimeoutMs(100);  // don't stall for long if a terminal isn't reading
   USB.productName("Fingerprint Unlock");
@@ -649,8 +828,15 @@ void setup() {
   prefs.begin("fpunlock", false);
   pinMode(PIN_FP_WAKE, WAKE_ACTIVE_HIGH ? INPUT_PULLDOWN : INPUT_PULLUP);
 
+  // Start Bluetooth first, so a sleeping computer can reconnect while the
+  // finger is being matched.
+  blekbd::begin("Fingerprint Unlock", MAX_COMPUTERS);
+
   sensorOk = connectSensor();
-  if (sensorOk) {
+  lastActivity = millis();
+  if (woke && sensorOk) {
+    handleTouch(true);
+  } else if (sensorOk) {
     led(LED_FLASH, C_BLUE, 2);
     delay(600);
     led(LED_OFF, C_BLUE);
@@ -659,18 +845,21 @@ void setup() {
 
 void loop() {
   handleSerial();
+  blekbd::poll();
+  power::poll();
 
   if (!sensorOk) {
     if (millis() - lastRetry > 3000) {
       lastRetry = millis();
-      sensorOk = connectSensor();
+      ensureSensor();
       emit(sensorOk ? "sensor_ok" : "sensor_missing", "",
            sensorOk ? "Fingerprint sensor connected."
                     : "Fingerprint sensor not found: check yellow->GPIO1, brown->GPIO2, power.");
     }
-    return;
+  } else {
+    handleTouch();
   }
 
-  handleTouch();
+  idleChecks();
   delay(USE_WAKE_PIN ? 20 : 150);
 }
